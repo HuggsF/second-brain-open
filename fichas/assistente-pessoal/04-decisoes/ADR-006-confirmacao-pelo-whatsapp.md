@@ -32,5 +32,9 @@ o mantenedor, nunca em nome dele para outra pessoa.
 ## Consequências
 
 - O título da demanda passa pelo WhatsApp: título com dado sensível não deve ser escrito na demanda.
-- Se a Evolution cair, o despachante tenta de novo no ciclo seguinte, sem mandar a mesma mensagem duas vezes.
+- Entrega no máximo uma vez por versão da triagem. Se a Evolution recusa a conexão, o despachante tenta de
+  novo no ciclo seguinte. Se o pedido chega e a resposta se perde, ele não repete (a mensagem pode ter
+  saído) e escreve no log; o mantenedor abre a demanda no painel. Gravar a mesma triagem de novo não gera
+  outro aviso; uma triagem corrigida gera link novo, e o antigo deixa de aprovar.
+- A triagem gerada pelo modelo (`gerar-artefatos`) ainda não registra evento; entra na próxima fatia.
 - Cada novo tipo de aviso entra como modelo em `core/avisos.py`, com teste, e não como texto livre.
