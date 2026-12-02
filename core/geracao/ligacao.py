@@ -53,7 +53,7 @@ def _executar_rastreio(docs: Path, produto: str, testes: str, saida: Path) -> in
 
 def montar_gerador(svc, produtos_yaml: Path) -> GeradorDeArtefatos:
     produtos = ler_produtos(produtos_yaml)
-    runtime = Path(getattr(svc, "_db_path", settings.base_dir / ".runtime" / "demands.db")).parent
+    runtime = Path(getattr(svc, "_db_path", settings.demands_db)).parent
     return GeradorDeArtefatos(
         svc,
         cliente_ia=_cliente_ia,

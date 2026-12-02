@@ -20,7 +20,7 @@ Usage::
 
     from core.demand_lifecycle import DemandLifecycleService, Phase
 
-    svc = DemandLifecycleService()          # opens / creates .runtime/demands.db
+    svc = DemandLifecycleService()          # opens / creates settings.demands_db
     dem = svc.create_demand("Fix login", "Login button 404s", source="slack", priority="high")
     evt = svc.transition(dem.id, Phase.SPIKE, actor="classifier-agent", reason="auto-classified")
 """
@@ -379,16 +379,15 @@ class DemandLifecycleService:
 
     Args:
         db_path: Path to the SQLite database file.
-                 Defaults to ``.runtime/demands.db`` relative to the
-                 project root (two levels up from this file's ``core/`` dir).
+                 Defaults to ``settings.demands_db`` (``BRAIN_DEMANDS_DB``).
     """
 
     # -- construction / schema ------------------------------------------------
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
         if db_path is None:
-            project_root = Path(__file__).resolve().parent.parent
-            db_path = project_root / ".runtime" / "demands.db"
+            from config import settings
+            db_path = settings.demands_db
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()

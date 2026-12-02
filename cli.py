@@ -706,11 +706,11 @@ def _id_demanda(valor: str) -> str:
 
 
 def _servico_demandas():
-    """(serviço, catálogo de produtos) com o banco em `.runtime/demands.db` e o catálogo do perfil ativo."""
+    """(serviço, catálogo de produtos) com o banco de `settings.demands_db` e o catálogo do perfil ativo."""
     from core import demand_lifecycle
     from core.geracao import ligacao
     from core.produtos import ProdutosInvalidos, ler_produtos
-    caminho = settings.base_dir / ".runtime" / "demands.db"
+    caminho = settings.demands_db
     try:
         svc = demand_lifecycle.DemandLifecycleService(caminho)
     except (sqlite3.Error, OSError):
@@ -752,7 +752,7 @@ def _erros_de_demanda(funcao):
         except DocsRegistryError as exc:
             click.echo(str(exc))
         except (sqlite3.Error, OSError):
-            click.echo(f"Não foi possível ler o banco de demandas em {settings.base_dir / '.runtime' / 'demands.db'}.")
+            click.echo(f"Não foi possível ler o banco de demandas em {settings.demands_db}.")
         raise SystemExit(1)
     return embrulho
 

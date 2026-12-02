@@ -49,6 +49,7 @@ class Ambiente(unittest.TestCase):
         for alvo, nome, valor in (
             (settings, "base_dir", self.base),
             (settings, "fichas_dir", self.fichas),
+            (settings, "demands_db", self.base / ".runtime" / "demands.db"),
             (ligacao, "caminho_produtos", lambda perfil=None: self.produtos),
             (ligacao, "_cliente_ia", self.ia),
             (ligacao, "_busca", lambda pergunta: []),
