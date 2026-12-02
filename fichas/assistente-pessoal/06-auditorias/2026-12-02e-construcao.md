@@ -1,12 +1,9 @@
 ---
 etapa: construcao
 data: 2026-12-02
-veredito: ambar
+veredito: verde
 criterio: "Fase 2, segunda metade: aba Projetos do HuggsOS com fichas e quadro de demandas por fase, lendo fichas e banco fora do repositório"
 evidencia: backend/painel_api.py
-pendencia: "Triar e aprovar uma demanda real (decisão do mantenedor) e movê-la de fase pela aba Projetos na VPS"
-prazo: 2026-12-09
-dono: mantenedor
 ---
 # Auditoria de construção: aba Projetos do HuggsOS
 
@@ -28,5 +25,7 @@ serviços `active`, `/api/projetos` e `/api/demandas` com 200 e JSON válido com
 `intake` com `--projeto assistente-pessoal`, e a aba mostrou o quadro com elas pelo túnel SSH, sem porta
 aberta na VPS.
 
-O veredito fica âmbar porque nenhuma demanda real mudou de fase pela tela: sair de `intake` exige a triagem
-aprovada, e aprovar a triagem e escolher a trilha é decisão do mantenedor.
+O cartão de cada demanda mostra a triagem, a trilha e o caminho inteiro, com o que cada passagem exige
+e o que já foi cumprido. Com a triagem de DEM-003 (Backup diário do vault) aprovada pelo mantenedor na
+trilha operacional, a demanda foi movida de Entrada para Spike pela tela, e o histórico no banco da VPS
+registrou `painel:hugo` com o motivo escrito.
