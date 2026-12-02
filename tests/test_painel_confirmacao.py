@@ -94,6 +94,19 @@ class PainelConfirmacaoTests(unittest.TestCase):
         self.assertEqual(self._responder({"resposta": "aprovada"}).status_code, 409)
         self.assertIsNone(self.cf.abrir(self.codigo, datetime.now(timezone.utc)).resposta)
 
+    def test_triagem_aprovada_por_outro_caminho_410(self):
+        gravada = self.svc.get_demand(self.d.id).artefacts["triagem"]
+        self.svc.update_artefact(self.d.id, "triagem", {**gravada, "trilha": "operacional", "aprovada_por": "mantenedor"})
+        self.assertEqual(self.client.get(self._url()).status_code, 410)
+        self.assertEqual(self._responder({"resposta": "aprovada"}).status_code, 410)
+
+    def test_falha_ao_gravar_devolve_o_link(self):
+        with mock.patch.object(DemandLifecycleService, "update_artefact", side_effect=RuntimeError("banco ocupado")):
+            client = TestClient(self.client.app, raise_server_exceptions=False)
+            self.assertEqual(client.post(self._url(), json={"resposta": "aprovada"}).status_code, 500)
+        self.assertEqual(self.client.get(self._url()).status_code, 200)
+        self.assertEqual(self._responder({"resposta": "aprovada"}).status_code, 200)
+
     def test_codigo_desconhecido_404(self):
         for codigo in ("A" * 43, "curto", "x" * 300):
             self.assertEqual(self.client.get(self._url(codigo)).status_code, 404)

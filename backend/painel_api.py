@@ -461,7 +461,10 @@ def _abrir_confirmacao(codigo: str):
     svc = _servico()
     d = svc.get_demand(conf.demanda)
     triagem = (d.artefacts or {}).get("triagem") if d else None
-    if d is None or not isinstance(triagem, dict) or versao(triagem) != conf.versao:
+    if d is None or d.phase != Phase.INTAKE or (
+            isinstance(triagem, dict) and str(triagem.get("aprovada_por") or "").strip()):
+        return JSONResponse({"erro": "esta triagem já foi resolvida por outro caminho"}, status_code=410)
+    if not isinstance(triagem, dict) or versao(triagem) != conf.versao:
         return JSONResponse({"erro": "a triagem mudou depois do aviso; espere o link novo"}, status_code=409)
     return conf_db, conf, svc, d, triagem
 
@@ -508,7 +511,16 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
         return JSONResponse({"erro": str(exc)}, status_code=400)
     except CodigoVencido:
         return JSONResponse({"erro": VENCIDO}, status_code=410)
-    svc.update_artefact(d.id, "triagem", aprovada)
+    # código já gasto: confere de novo a triagem e, se a gravação não acontecer, devolve o link
+    try:
+        atual = (svc.get_demand(d.id).artefacts or {}).get("triagem")
+        if versao(atual) != conf.versao:
+            conf_db.reabrir(codigo)
+            return JSONResponse({"erro": "a triagem mudou depois do aviso; espere o link novo"}, status_code=409)
+        svc.update_artefact(d.id, "triagem", aprovada)
+    except Exception:
+        conf_db.reabrir(codigo)
+        raise
     eventos.registrar(d.id, "confirmacao.respondida", ATOR, {"tipo_confirmacao": conf.tipo, "resposta": "aprovada"})
     aviso = None
     if d.phase == Phase.INTAKE:
