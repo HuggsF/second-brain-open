@@ -60,6 +60,14 @@ class AvisosTests(unittest.TestCase):
         self.assertNotIn(CHAVE, str(erro.exception))
         self.assertNotIn(NUMERO, str(erro.exception))
 
+    def test_conexao_recusada_falhou_e_resposta_perdida_incerto(self):
+        for erro, classe in ((httpx.ConnectError("recusada"), avisos.AvisoFalhou),
+                             (httpx.ReadTimeout("sem resposta"), avisos.AvisoIncerto)):
+            def responder(pedido, erro=erro):
+                raise erro
+            with mock.patch.dict(os.environ, self.env, clear=True), self.assertRaises(classe):
+                avisos.enviar("olá", cliente=httpx.Client(transport=httpx.MockTransport(responder)))
+
     def test_texto_do_aviso_triagem(self):
         texto = avisos.texto_do_aviso("triagem", "DEM-001", "x" * 100, "", "https://os.exemplo/confirmar/abc")
         self.assertEqual(texto, "DEM-001 · " + "x" * 80

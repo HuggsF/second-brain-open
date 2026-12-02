@@ -97,6 +97,8 @@ WantedBy=multi-user.target
 EOF
 # despachante (ADR-006 da ficha): só com o arquivo de variáveis que o mantenedor cria na VPS
 # (HUGGSOS_LINK_BASE, HUGGSOS_WHATSAPP_MANTENEDOR, EVOLUTION_URL, EVOLUTION_INSTANCIA, EVOLUTION_CHAVE_ARQUIVO)
+# A chave da Evolution vai num arquivo do cerebro, ex.: $RUNTIME/evolution-chave (cerebro:cerebro, 0600),
+# porque o .env do compose é do root e o serviço roda com ProtectHome.
 DESPACHANTE_ENV=$RUNTIME/despachante.env
 if [ -f "$DESPACHANTE_ENV" ]; then
   cat > /etc/systemd/system/huggsos-despachante.service <<EOF
@@ -113,6 +115,7 @@ Environment=BRAIN_PROFILE=pessoal
 Environment=BRAIN_FICHAS_DIR=$FICHAS
 Environment=BRAIN_DEMANDS_DB=$BANCO
 EnvironmentFile=$DESPACHANTE_ENV
+Environment=PYTHONUNBUFFERED=1
 UMask=0007
 ExecStart=$VENV/bin/python $APP/cli.py despachante
 Restart=on-failure

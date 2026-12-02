@@ -113,3 +113,21 @@ class Confirmacoes:
             if cur.rowcount != 1:
                 raise CodigoVencido()
             return self._ler(c, h)
+
+    def reabrir(self, codigo: str) -> None:
+        """Desfaz a resposta quando o efeito dela não chegou a ser gravado; o prazo continua o mesmo."""
+        with self._conectar() as c:
+            c.execute("UPDATE confirmacoes SET respondida_em = NULL, resposta = NULL, motivo = ''"
+                      " WHERE codigo_hash = ?", (_hash(codigo),))
+
+    def aberto(self, demanda: str, tipo: str, versao: str, agora: datetime) -> bool:
+        """Já há link sem resposta e no prazo para esta versão do artefato?"""
+        with self._conectar() as c:
+            return c.execute("SELECT 1 FROM confirmacoes WHERE demanda = ? AND tipo = ? AND versao = ?"
+                             " AND respondida_em IS NULL AND expira > ?",
+                             (demanda, tipo, versao, _iso(agora))).fetchone() is not None
+
+    def descartar(self, codigo: str) -> None:
+        """Apaga um pedido cujo aviso não saiu: ninguém tem o link."""
+        with self._conectar() as c:
+            c.execute("DELETE FROM confirmacoes WHERE codigo_hash = ? AND respondida_em IS NULL", (_hash(codigo),))

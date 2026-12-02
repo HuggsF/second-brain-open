@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core.avisos import AvisoFalhou
+from core.avisos import AvisoFalhou, AvisoIncerto
 from core.confirmacoes import Confirmacoes
 from core.demand_lifecycle import DemandLifecycleService
 from core.despachante import CONSUMIDOR, processar
@@ -65,6 +65,39 @@ class DespachanteTests(unittest.TestCase):
         import sqlite3
         with sqlite3.connect(self.svc.db_path) as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM confirmacoes").fetchone()[0], 1)
+
+    def test_mesma_triagem_gravada_duas_vezes_durante_a_queda_gera_um_aviso(self):
+        self._entregar(PENDENTE)
+        self._entregar(PENDENTE)
+        relatos = []
+
+        def falha(texto):
+            raise AvisoFalhou("Evolution fora do ar")
+        processar(self.svc, self.ev, self.cf, falha, "https://os.exemplo", AGORA, relatos.append)
+        self.assertEqual(len(relatos), 1)
+        self.assertIn(self.d.id, relatos[0])
+        self._processar()
+        self.assertEqual(len(self.enviadas), 1)
+
+    def test_envio_incerto_nao_repete(self):
+        self._entregar(PENDENTE)
+        relatos = []
+
+        def incerto(texto):
+            raise AvisoIncerto("sem resposta")
+        processar(self.svc, self.ev, self.cf, incerto, "https://os.exemplo", AGORA, relatos.append)
+        self.assertEqual(len(relatos), 1)
+        self._entregar(PENDENTE)  # a mesma triagem de novo
+        self._processar()
+        self.assertEqual(self.enviadas, [])
+        self.assertEqual(self.ev.pendentes(CONSUMIDOR), [])
+
+    def test_triagem_corrigida_gera_aviso_novo(self):
+        self._entregar(PENDENTE)
+        self._processar()
+        self._entregar({**PENDENTE, "justificativa": "corrigida"})
+        self._processar()
+        self.assertEqual(len(self.enviadas), 2)
 
     def test_link_tem_o_codigo_que_abre_a_confirmacao(self):
         evento = self._entregar(PENDENTE)

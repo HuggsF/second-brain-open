@@ -1151,7 +1151,8 @@ def despachante_cmd(uma_vez, intervalo):
     eventos, confirmacoes = Eventos(settings.demands_db), Confirmacoes(settings.demands_db)
     while True:
         try:
-            n = despachante.processar(svc, eventos, confirmacoes, avisos.enviar, link_base, datetime.now(timezone.utc))
+            n = despachante.processar(svc, eventos, confirmacoes, avisos.enviar, link_base, datetime.now(timezone.utc),
+                                      relatar=lambda m: click.echo(f"despachante: {m}", err=True))
             if n:
                 click.echo(f"despachante: {n} evento(s) tratado(s)")
         except Exception as exc:  # um ciclo ruim não derruba o serviço; o systemd guarda o log

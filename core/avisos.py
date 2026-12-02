@@ -18,7 +18,11 @@ _INSTANCIA = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class AvisoFalhou(Exception):
-    pass
+    """O aviso não saiu: dá para tentar de novo sem risco de repetir."""
+
+
+class AvisoIncerto(Exception):
+    """O pedido chegou à Evolution, mas a resposta se perdeu: a mensagem pode ter saído."""
 
 
 def texto_do_aviso(tipo: str, id: str, titulo: str, trilha: str, link: str) -> str:
@@ -45,12 +49,14 @@ def enviar(texto: str, cliente: httpx.Client | None = None) -> None:
         chave = Path(_variavel("EVOLUTION_CHAVE_ARQUIVO")).read_text(encoding="utf-8").strip()
     except OSError:
         raise AvisoFalhou("arquivo da chave da Evolution ilegível") from None
-    cliente = cliente or httpx.Client(timeout=10)
+    cliente = cliente or httpx.Client(timeout=30)
     try:
         resposta = cliente.post(f"{url}/message/sendText/{instancia}", headers={"apikey": chave},
                                 json={"number": numero, "text": texto})
-    except httpx.HTTPError as exc:
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
         raise AvisoFalhou(f"Evolution fora do ar ({type(exc).__name__})") from None
+    except httpx.HTTPError as exc:
+        raise AvisoIncerto(f"Evolution não respondeu depois do pedido ({type(exc).__name__})") from None
     finally:
         cliente.close()
     if not 200 <= resposta.status_code < 300:
