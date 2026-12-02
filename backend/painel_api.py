@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -28,7 +29,9 @@ from core import inbox
 from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
 from core.docs_registry import DocsRegistryError
-from core.triagem import PROXIMA_FASE
+from core.confirmacoes import CodigoInvalido, CodigoVencido, Confirmacoes, versao
+from core.eventos import Eventos
+from core.triagem import PROXIMA_FASE, Trilha, aprovar_triagem
 from core.vault_docs import DocError, resolve_relative
 
 MAX_NOTA = 200_000
@@ -177,12 +180,16 @@ class _Recusa(ValueError):
     """Pedido malformado (400)."""
 
 
-def _servico() -> DemandLifecycleService:
-    """Serviço com o mesmo catálogo de produtos do `cli.py`, para os portões valerem igual."""
+def _produtos() -> Optional[list]:
     from core.geracao import ligacao
     from core.produtos import ler_produtos
+    return list(ler_produtos(ligacao.caminho_produtos())) or None
+
+
+def _servico() -> DemandLifecycleService:
+    """Serviço com o mesmo catálogo de produtos do `cli.py`, para os portões valerem igual."""
     svc = DemandLifecycleService(settings.demands_db)
-    svc.set_produtos(list(ler_produtos(ligacao.caminho_produtos())) or None)
+    svc.set_produtos(_produtos())
     return svc
 
 
@@ -433,6 +440,87 @@ async def cancelar(request: Request) -> JSONResponse:
         did, reason=_motivo(corpo), actor=ATOR))
 
 
+# -- confirmação pelo link (ADR-006 da ficha assistente-pessoal) ---------------------------------------
+
+VENCIDO = "Este link já foi usado ou venceu."
+
+
+def _agora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _abrir_confirmacao(codigo: str):
+    """(confirmação, serviço, demanda, triagem) ou a resposta de recusa; a triagem tem de ser a do aviso."""
+    conf_db = Confirmacoes(settings.demands_db)
+    try:
+        conf = conf_db.abrir(codigo, _agora())
+    except CodigoInvalido:
+        return JSONResponse({"erro": "link desconhecido"}, status_code=404)
+    except CodigoVencido:
+        return JSONResponse({"erro": VENCIDO}, status_code=410)
+    svc = _servico()
+    d = svc.get_demand(conf.demanda)
+    triagem = (d.artefacts or {}).get("triagem") if d else None
+    if d is None or not isinstance(triagem, dict) or versao(triagem) != conf.versao:
+        return JSONResponse({"erro": "a triagem mudou depois do aviso; espere o link novo"}, status_code=409)
+    return conf_db, conf, svc, d, triagem
+
+
+async def confirmacao(request: Request) -> JSONResponse:
+    aberta = _abrir_confirmacao(request.path_params["codigo"])
+    if isinstance(aberta, JSONResponse):
+        return aberta
+    _, conf, svc, d, triagem = aberta
+    return JSONResponse({"tipo": conf.tipo, "demanda": _cartao(d), "triagem": triagem,
+                         "caminho": _caminho(svc, d), "expira": conf.expira})
+
+
+async def responder_confirmacao(request: Request) -> JSONResponse:
+    corpo = await _json(request)
+    if corpo is None:
+        return JSONResponse({"erro": "envie JSON"}, status_code=415)
+    codigo = request.path_params["codigo"]
+    aberta = _abrir_confirmacao(codigo)
+    if isinstance(aberta, JSONResponse):
+        return aberta
+    conf_db, conf, svc, d, triagem = aberta
+    resposta = corpo.get("resposta")
+    eventos = Eventos(settings.demands_db)
+    try:
+        if resposta == "devolvida":
+            conf_db.responder(codigo, "devolvida", _motivo(corpo), _agora())
+            eventos.registrar(d.id, "confirmacao.respondida", ATOR,
+                              {"tipo_confirmacao": conf.tipo, "resposta": "devolvida"})
+            return JSONResponse({"resposta": "devolvida", "demanda": _cartao(d)})
+        if resposta != "aprovada":
+            raise _Recusa("resposta deve ser aprovada ou devolvida")
+        escolhida = str(triagem.get("trilha") or "")
+        trilha = str(corpo.get("trilha") or escolhida or triagem.get("trilha_sugerida") or "")
+        if trilha not in {t.value for t in Trilha}:
+            raise _Recusa("escolha a trilha")
+        if escolhida and trilha != escolhida:
+            raise _Recusa(f"a trilha {escolhida} já foi escolhida; troque com 'cli.py demanda trilha'")
+        aprovada, erros = aprovar_triagem(triagem, trilha, "mantenedor", _agora(), _produtos())
+        if erros:
+            return JSONResponse({"erro": "a triagem ainda não vale", "faltando": erros}, status_code=422)
+        conf_db.responder(codigo, "aprovada", "", _agora())
+    except _Recusa as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=400)
+    except CodigoVencido:
+        return JSONResponse({"erro": VENCIDO}, status_code=410)
+    svc.update_artefact(d.id, "triagem", aprovada)
+    eventos.registrar(d.id, "confirmacao.respondida", ATOR, {"tipo_confirmacao": conf.tipo, "resposta": "aprovada"})
+    aviso = None
+    if d.phase == Phase.INTAKE:
+        try:
+            svc.transition(d.id, Phase.SPIKE, actor=ATOR, reason="triagem aprovada pelo link")
+            eventos.registrar(d.id, "fase.mudou", ATOR, {"fase_de": "intake", "fase_para": "spike"})
+        except (InvalidTransitionError, MissingArtefactError, DocsRegistryError) as exc:
+            # a aprovação vale; a mudança de fase fica para o quadro, com o que falta à vista
+            aviso = f"triagem aprovada, mas a demanda ficou em Entrada: {exc}"
+    return JSONResponse({"resposta": "aprovada", "demanda": _detalhe(svc, svc.get_demand(d.id)), "aviso": aviso})
+
+
 async def nao_encontrada(request: Request) -> JSONResponse:
     """Rota de API desconhecida não cai no fallback da SPA."""
     return JSONResponse({"erro": "rota não encontrada"}, status_code=404)
@@ -482,6 +570,8 @@ def criar_app(web_dir: Path = WEB_DIR) -> Starlette:
         Route("/api/demandas/{id}/bloquear", bloquear, methods=["POST"]),
         Route("/api/demandas/{id}/desbloquear", desbloquear, methods=["POST"]),
         Route("/api/demandas/{id}/cancelar", cancelar, methods=["POST"]),
+        Route("/api/confirmacoes/{codigo}", confirmacao),
+        Route("/api/confirmacoes/{codigo}", responder_confirmacao, methods=["POST"]),
         Route("/api", nao_encontrada),
         Route("/api/{resto:path}", nao_encontrada),
         Route("/", front),
