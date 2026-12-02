@@ -927,10 +927,10 @@ def demanda_triar(demanda, arquivo, aprovar_por, trilha):
             click.echo(f"Demanda {d.id} não tem triagem para aprovar.")
             raise SystemExit(1)
         from datetime import datetime, timezone
-        triagem = {**atual, "trilha": trilha, "aprovada_por": aprovar_por.strip(),
-                   "aprovada_em": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        from core.triagem import aprovar_triagem
+        triagem, erros = aprovar_triagem(atual, trilha, aprovar_por, datetime.now(timezone.utc),
+                                         list(produtos) if produtos else None)
         aprovada = True
-        erros = _erros_da_triagem(triagem, produtos)
     if erros:
         click.echo("Triagem recusada:")
         for erro in erros:
@@ -942,6 +942,12 @@ def demanda_triar(demanda, arquivo, aprovar_por, trilha):
     except ValueError as exc:
         click.echo(f"Triagem recusada: {exc}")
         raise SystemExit(1)
+    from core.eventos import Eventos
+    if arquivo is not None:
+        Eventos(settings.demands_db).registrar(d.id, "artefato.entregue", "cli", {"artefato": "triagem"})
+    else:
+        Eventos(settings.demands_db).registrar(d.id, "confirmacao.respondida", "cli",
+                                               {"tipo_confirmacao": "triagem", "resposta": "aprovada"})
     click.echo("Triagem gravada e aprovada." if aprovada else "Triagem gravada (pendente de aprovação).")
 
 

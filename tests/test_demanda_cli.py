@@ -192,6 +192,17 @@ class TestTriagem(Ambiente):
         self.assertIn("Produto: portal", r.texto)
         self.assertIn("Nada falta para sair de intake.", r.texto)
 
+    def test_triar_registra_eventos_sem_conteudo(self):
+        from core.eventos import Eventos
+        did = self.nova()
+        self.assertEqual(self.rodar("demanda", "triar", did, "--arquivo", self.triagem_em_arquivo()).exit_code, 0)
+        self.assertEqual(self.rodar("demanda", "triar", did, "--aprovar-por", "gestor-demandas",
+                                    "--trilha", "completa").exit_code, 0)
+        eventos = Eventos(settings.demands_db).pendentes("teste")
+        self.assertEqual([(e.demanda, e.tipo, e.dados) for e in eventos], [
+            (did, "artefato.entregue", {"artefato": "triagem"}),
+            (did, "confirmacao.respondida", {"tipo_confirmacao": "triagem", "resposta": "aprovada"})])
+
     def test_triar_por_arquivo_ja_aprovado(self):
         did = self.nova()
         arq = self.triagem_em_arquivo(trilha="completa", aprovada_por="gestor-demandas", aprovada_em="2026-11-24")
