@@ -118,6 +118,18 @@ class TestBasico(Ambiente):
         self.assertIn("Nenhuma demanda.", self.rodar("demanda", "listar", "--fase", "dev").texto)
         self.assertTrue((self.base / ".runtime" / "demands.db").is_file())
 
+    def test_nova_com_projeto_liga_a_demanda_a_ficha(self):
+        from core.demand_lifecycle import DemandLifecycleService
+        r = self.rodar("demanda", "nova", "Coletor", "--projeto", "portal")
+        self.assertEqual(r.exit_code, 0, r.output)
+        did = re.search(r"DEM-\d+", r.output).group(0)
+        d = DemandLifecycleService(settings.demands_db).get_demand(did)
+        self.assertEqual(d.classification["projeto"], "portal")
+        for slug in ("nao-existe", "../portal", "_modelos"):
+            r = self.rodar("demanda", "nova", "Outra", "--projeto", slug)
+            self.assertEqual(r.exit_code, 1, slug)
+            self.assertIn("ficha", r.texto)
+
     def test_id_em_minusculas_e_com_espacos_e_aceito(self):
         did = self.nova()
         for forma in (did.lower(), f"  {did.lower()} "):

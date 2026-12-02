@@ -826,11 +826,18 @@ def demanda_grupo():
 @click.argument("titulo")
 @click.option("--descricao", default="", help="Texto do pedido")
 @click.option("--prioridade", default="medium", show_default=True)
+@click.option("--projeto", default=None, help="Slug da ficha da demanda até a triagem dizer o produto (ADR-009)")
 @_erros_de_demanda
-def demanda_nova(titulo, descricao, prioridade):
+def demanda_nova(titulo, descricao, prioridade, projeto):
     """Cria uma demanda na fase intake."""
+    if projeto is not None and not (re.match(r"^[a-z0-9][a-z0-9-]*$", projeto)
+                                    and (settings.fichas_dir / projeto / "ficha.md").is_file()):
+        click.echo(f"Projeto {projeto} não tem ficha em {settings.fichas_dir}.")
+        raise SystemExit(1)
     svc, _ = _servico_demandas()
     demanda = svc.create_demand(titulo, descricao, source="cli", priority=prioridade)
+    if projeto:
+        svc.update_classification(demanda.id, {"projeto": projeto})
     click.echo(f"Demanda {demanda.id} criada em intake.")
 
 
