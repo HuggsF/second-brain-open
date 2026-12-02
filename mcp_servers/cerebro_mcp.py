@@ -4,9 +4,10 @@ Ferramentas para agentes de fora (o OpenBot, o painel): leem o vault e propõem 
 entrada. Nada aqui envia mensagem, publica ou chama serviço externo. A identidade é fixa e a política
 central (core.policy) decide cada chamada; o rastro fica no trace-log.
 """
+import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from fastmcp import FastMCP
 
@@ -71,5 +72,28 @@ async def listar_propostas(origem: Optional[str] = None, task_id: Optional[str] 
     return await _chamar("list_proposals", args, task_id)
 
 
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def endereco_http(valor: str) -> Tuple[str, int]:
+    """'host:porta' para o modo HTTP; recusa qualquer host que não seja loopback."""
+    host, sep, porta = valor.rpartition(":")
+    if not sep:
+        raise ValueError("use host:porta")
+    host = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+    if host not in _LOOPBACK:
+        raise ValueError("o cérebro só escuta em loopback")
+    if not porta.isdigit() or not 0 < int(porta) < 65536:
+        raise ValueError("porta inválida")
+    return host, int(porta)
+
+
 if __name__ == "__main__":
-    mcp.run()
+    # Sem CEREBRO_HTTP: stdio, para um cliente que inicia o servidor. Com CEREBRO_HTTP=host:porta:
+    # HTTP em loopback, para clientes de outro usuário do sistema (o OpenBot) sem acesso ao vault.
+    destino = os.environ.get("CEREBRO_HTTP")
+    if destino:
+        host, porta = endereco_http(destino)
+        mcp.run(transport="http", host=host, port=porta)
+    else:
+        mcp.run()

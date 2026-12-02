@@ -115,3 +115,26 @@ class CerebroMcpTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnderecoHttpTests(unittest.TestCase):
+    """Modo HTTP (CEREBRO_HTTP=host:porta): só em loopback."""
+
+    def setUp(self):
+        import mcp_servers.cerebro_mcp as module
+        self.module = module
+
+    def test_aceita_loopback(self):
+        self.assertEqual(self.module.endereco_http("127.0.0.1:8765"), ("127.0.0.1", 8765))
+        self.assertEqual(self.module.endereco_http("localhost:9000"), ("localhost", 9000))
+        self.assertEqual(self.module.endereco_http("[::1]:8765"), ("::1", 8765))
+
+    def test_recusa_endereco_que_nao_e_loopback(self):
+        for valor in ("0.0.0.0:8765", "203.0.113.10:8765", ":8765", "[::]:8765"):
+            with self.assertRaises(ValueError, msg=valor):
+                self.module.endereco_http(valor)
+
+    def test_recusa_porta_invalida(self):
+        for valor in ("127.0.0.1", "127.0.0.1:0", "127.0.0.1:70000", "127.0.0.1:abc"):
+            with self.assertRaises(ValueError, msg=valor):
+                self.module.endereco_http(valor)
