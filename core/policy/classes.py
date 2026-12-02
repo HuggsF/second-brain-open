@@ -18,6 +18,8 @@ TOOL_CLASSES: Dict[str, ToolClass] = {
     "get_rule_evidence": ToolClass.READ,
     "get_system_architecture": ToolClass.READ,
     "read_vault_file": ToolClass.READ,
+    "list_proposals": ToolClass.READ,
+    "propose_note": ToolClass.WRITE_LOCAL,
     "record_test_execution": ToolClass.WRITE_LOCAL,
     "run_safe_command": ToolClass.PROD_READ,
 }

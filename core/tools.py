@@ -115,6 +115,27 @@ async def read_vault_file(path: str) -> dict:
     }
 
 
+async def propose_note(origem: str, titulo: str, corpo: str, trecho: str = None) -> dict:
+    """Grava uma proposta na caixa de entrada do vault (core.inbox)."""
+    from core import inbox
+    try:
+        caminho = inbox.propor(settings.vault_dir, origem, titulo, corpo, trecho)
+    except inbox.PropostaRecusada as exc:
+        return {"tool": "propose_note", "ok": False, "erro": str(exc)}
+    return {"tool": "propose_note", "ok": True,
+            "caminho": caminho.relative_to(settings.vault_dir).as_posix()}
+
+
+async def list_proposals(origem: str = None) -> dict:
+    """Propostas pendentes da caixa de entrada."""
+    from core import inbox
+    try:
+        itens = inbox.listar(settings.vault_dir, origem)
+    except inbox.PropostaRecusada as exc:
+        return {"tool": "list_proposals", "ok": False, "erro": str(exc)}
+    return {"tool": "list_proposals", "ok": True, "total": len(itens), "propostas": itens}
+
+
 async def get_rule_evidence(rule_id: str) -> dict:
     """Estado de uma regra e seus playbooks (últimas execuções)."""
     defs = evidence.load_definitions()
@@ -150,6 +171,11 @@ async def run_safe_command(command: str) -> dict:
     }
 
 
+# Argumentos que carregam conteúdo da pessoa: o rastro do broker guarda só o tamanho deles.
+CONTENT_ARGS: Dict[str, frozenset] = {
+    "propose_note": frozenset({"corpo", "trecho"}),
+}
+
 IMPLEMENTATIONS: Dict[str, Callable[..., Any]] = {
     "search_knowledge_base": search_knowledge,
     "get_adr": get_adr,
@@ -158,5 +184,7 @@ IMPLEMENTATIONS: Dict[str, Callable[..., Any]] = {
     "get_rule_evidence": get_rule_evidence,
     "get_system_architecture": get_system_doc,
     "read_vault_file": read_vault_file,
+    "propose_note": propose_note,
+    "list_proposals": list_proposals,
     "run_safe_command": run_safe_command,
 }

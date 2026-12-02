@@ -1,0 +1,75 @@
+"""Servidor MCP do cérebro: busca, leitura e propostas no vault, sempre pelo broker.
+
+Ferramentas para agentes de fora (o OpenBot, o painel): leem o vault e propõem notas na caixa de
+entrada. Nada aqui envia mensagem, publica ou chama serviço externo. A identidade é fixa e a política
+central (core.policy) decide cada chamada; o rastro fica no trace-log.
+"""
+import sys
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from fastmcp import FastMCP
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import broker
+from core.trace_middleware import TraceMiddleware
+
+IDENTIDADE = "agent:writer"
+
+mcp = FastMCP("Cérebro")
+# O texto das propostas é conteúdo pessoal: o rastro guarda só o tamanho.
+mcp.add_middleware(TraceMiddleware("Cérebro", content_args=frozenset({"corpo", "trecho"})))
+
+
+async def _chamar(ferramenta: str, args: Dict[str, Any], task_id: Optional[str]) -> Dict[str, Any]:
+    return await broker.call(IDENTIDADE, ferramenta, args, task_id)
+
+
+@mcp.tool()
+async def buscar(pergunta: str, task_id: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Busca trechos no vault para uma pergunta e devolve cada fonte com o caminho da nota.
+    Use antes de responder sobre decisões, vagas, histórias ou o dia a dia da pessoa.
+    task_id: optional label that groups this call with others of the same task
+    """
+    return await _chamar("search_knowledge_base", {"query": pergunta}, task_id)
+
+
+@mcp.tool()
+async def ler_nota(caminho: str, task_id: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Lê uma nota do vault pelo caminho relativo (ex.: 'daily/2026-12-02.md'), como as fontes de 'buscar'.
+    Caminho fora do vault devolve found=false.
+    task_id: optional label that groups this call with others of the same task
+    """
+    return await _chamar("read_vault_file", {"path": caminho}, task_id)
+
+
+@mcp.tool()
+async def propor_nota(origem: str, titulo: str, corpo: str, trecho: Optional[str] = None,
+                      task_id: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Propõe uma nota: grava em inbox/<origem>/ com status 'proposta'. Uma pessoa revisa e aprova.
+    origem: quem propõe, em minúsculas e hífens (ex.: 'openbot', 'whatsapp', 'git').
+    trecho: opcional, o texto de onde a proposta saiu. Nunca proponha texto escrito por terceiros.
+    task_id: optional label that groups this call with others of the same task
+    """
+    args: Dict[str, Any] = {"origem": origem, "titulo": titulo, "corpo": corpo}
+    if trecho is not None:
+        args["trecho"] = trecho
+    return await _chamar("propose_note", args, task_id)
+
+
+@mcp.tool()
+async def listar_propostas(origem: Optional[str] = None, task_id: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Lista as propostas pendentes de revisão, da mais recente para a mais antiga; filtra por origem.
+    task_id: optional label that groups this call with others of the same task
+    """
+    args: Dict[str, Any] = {} if origem is None else {"origem": origem}
+    return await _chamar("list_proposals", args, task_id)
+
+
+if __name__ == "__main__":
+    mcp.run()

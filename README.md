@@ -18,6 +18,7 @@ Esta é uma versão genérica, sem dados de nenhuma organização. O vault não 
 | Protocolo e tarefas locais | `core/protocol/`, `core/local_tasks/` | Contratos de mensagem e tarefas pequenas em modelo local |
 | Evidências e rastreio | `core/evidence.py`, `core/tracing.py` | Ligação entre regras, testes executados e chamadas MCP, com campos sensíveis mascarados |
 | Servidor MCP | `mcp_servers/local_tasks_mcp.py` | Ferramentas `classify`, `extract`, `summarize`, `validate` |
+| Servidor MCP do cérebro | `mcp_servers/cerebro_mcp.py`, `core/inbox.py` | `buscar`, `ler_nota`, `propor_nota` e `listar_propostas`, todas pelo broker; propostas vão para `inbox/` com `status: proposta` |
 | Backend | `backend/` | Orquestrador, WebSocket e API de workflows |
 | Nexus | `nexus/` | Interface React + Vite que mostra as missões dos agentes |
 | Busca | `core/indice_texto.py`, `core/retriever.py`, `ingestion/sync.py` | Índice de texto completo em SQLite (FTS5), sem serviço nenhum |
