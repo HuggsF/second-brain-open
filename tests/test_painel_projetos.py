@@ -136,6 +136,29 @@ class PainelProjetosTests(unittest.TestCase):
         dados = self.client.get("/api/demandas", params={"projeto": "portal"}).json()
         self.assertEqual(sorted(d["id"] for d in dados["fases"]["intake"]), sorted([self.d1.id, self.d2.id]))
 
+    def test_caminho_sem_triagem(self):
+        dados = self.client.get(f"/api/demandas/{self.d1.id}").json()
+        self.assertEqual(dados["triagem"], {"estado": "ausente", "trilha": "", "aprovada_por": ""})
+        caminho = dados["caminho"]
+        self.assertEqual([(p["de"], p["para"]) for p in caminho],
+                         [("intake", "spike"), ("spike", "spec"), ("spec", "dev"), ("dev", "review"), ("review", "done")])
+        self.assertEqual(caminho[0]["estado"], "atual")
+        self.assertEqual(caminho[0]["falta"], ["triagem aprovada"])
+        self.assertEqual(caminho[1]["estado"], "adiante")
+        self.assertIsNone(caminho[1]["exige"])  # quem define é a triagem
+
+    def test_caminho_com_triagem_marca_o_que_ja_passou(self):
+        self._triar(self.d1.id)
+        self.svc.transition(self.d1.id, Phase.SPIKE)
+        dados = self.client.get(f"/api/demandas/{self.d1.id}").json()
+        self.assertEqual(dados["triagem"]["estado"], "aprovada")
+        self.assertEqual(dados["triagem"]["trilha"], "operacional")
+        caminho = dados["caminho"]
+        self.assertEqual([p["estado"] for p in caminho], ["passou", "atual", "adiante", "adiante", "adiante"])
+        self.assertEqual(caminho[1]["exige"], [])
+        self.assertEqual(caminho[4]["exige"], ["evidência de que funciona"])
+        self.assertEqual(caminho[4]["falta"], ["evidência de que funciona"])
+
     def test_detalhe_da_demanda(self):
         dados = self.client.get(f"/api/demandas/{self.d1.id}").json()
         self.assertEqual(dados["id"], self.d1.id)

@@ -25,9 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import settings
 from core import ficha as ficha_core
 from core import inbox
-from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, DemandLifecycleService,
+from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
 from core.docs_registry import DocsRegistryError
+from core.triagem import PROXIMA_FASE
 from core.vault_docs import DocError, resolve_relative
 
 MAX_NOTA = 200_000
@@ -202,9 +203,46 @@ def _cartao(d: Demand) -> Dict[str, Any]:
             "projeto": _projeto_da_demanda(d), "prioridade": d.priority}
 
 
+NOMES_ARTEFATO = {
+    "triagem": "triagem aprovada", "visao": "visão aprovada", "cronograma": "cronograma",
+    "historias": "histórias de usuário", "telas": "desenho das telas", "casos_de_uso": "casos de uso",
+    "rnf": "requisitos não funcionais", "regras": "regras aprovadas", "teste_reproducao": "teste que reproduz o bug",
+    "evidence": "evidência de que funciona", "aceite_area": "aceite da área", "rastreio": "rastreio entre regras e testes",
+}
+
+
 def _legivel(itens) -> list:
     from cli import _pendencia_legivel
-    return [_pendencia_legivel(str(i)) for i in itens]
+    return [NOMES_ARTEFATO.get(str(i)) or _pendencia_legivel(str(i)) for i in itens]
+
+
+def _triagem(d: Demand) -> Dict[str, str]:
+    triagem = (d.artefacts or {}).get("triagem")
+    if not isinstance(triagem, dict) or not triagem:
+        return {"estado": "ausente", "trilha": "", "aprovada_por": ""}
+    por = str(triagem.get("aprovada_por") or "").strip()
+    return {"estado": "aprovada" if por else "pendente", "trilha": str(triagem.get("trilha") or ""),
+            "aprovada_por": por}
+
+
+def _caminho(svc: DemandLifecycleService, d: Demand) -> list:
+    """Cada passagem do fluxo com o que o portão exige e o que ainda falta; a trilha da triagem define o exigido."""
+    sequencia = list(PROXIMA_FASE.items())
+    fase = d.phase.value
+    if d.phase == Phase.BLOCKED:
+        fase = (d.blocked_metadata or {}).get("origin_phase") or fase
+    ordem = [o for o, _ in sequencia] + ["done"]
+    atual = ordem.index(fase) if fase in ordem else None  # cancelada não tem passagem atual
+    triada = _triagem(d)["estado"] == "aprovada"
+    passos = []
+    for i, (de, para) in enumerate(sequencia):
+        exige, falta, _ = _gate(Phase(de), Phase(para), d.artefacts or {}, svc._produtos)
+        estado = "adiante" if atual is None or i > atual else ("atual" if i == atual else "passou")
+        sem_trilha = not triada and de != "intake"
+        passos.append({"de": de, "para": para, "estado": estado,
+                       "exige": None if sem_trilha else _legivel(exige),
+                       "falta": [] if sem_trilha or estado == "passou" else _legivel(falta)})
+    return passos
 
 
 def _todas_demandas() -> list:
@@ -323,6 +361,7 @@ def _detalhe(svc: DemandLifecycleService, d: Demand) -> Dict[str, Any]:
     return {**_cartao(d), "descricao": d.description, "pendencias": pendencias, "destinos": destinos,
             "pode_bloquear": d.phase in _BLOCKABLE_PHASES, "pode_desbloquear": d.phase == Phase.BLOCKED,
             "pode_cancelar": d.phase not in (Phase.DONE, Phase.CANCELLED),
+            "triagem": _triagem(d), "caminho": _caminho(svc, d),
             "bloqueio": d.blocked_metadata, "cancelamento": d.cancel_metadata,
             "historico": (d.agent_history or [])[-20:]}
 
