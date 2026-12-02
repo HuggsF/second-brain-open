@@ -31,7 +31,7 @@ DONO=cerebro
 como() { sudo -u "$DONO" env HOME="$RUNTIME" npm_config_cache="$RUNTIME/.npm" "$@"; }
 
 echo "== 1. código: $RAMO"
-como git -C "$APP" fetch --quiet origin "$RAMO"
+como git -C "$APP" fetch --quiet origin "+refs/heads/$RAMO:refs/remotes/origin/$RAMO"  # o clone da VPS é de uma branch só
 como git -C "$APP" checkout --quiet -B "$RAMO" "origin/$RAMO"
 como git -C "$APP" log --oneline -1
 
