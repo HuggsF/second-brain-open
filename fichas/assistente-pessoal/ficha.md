@@ -41,8 +41,8 @@ Uma pessoa só: a dona da instância. Não é produto para terceiros nem ferrame
 ## Decisões em aberto
 
 1. **Qual OpenBot.** Resolvida em 2026-12-02: o da nightly-labs, com as condições do ADR-002.
-2. **Nome do painel.** Proposto: HuggsOS (alternativas citadas pela pessoa: HuggsWorkForce,
-   AgentWorkForce, HuggsTeamWorks). "KOS" fica de fora por ser o nome de um sistema de outra organização.
-3. **Onde roda.** Desktop Windows da pessoa ou um servidor próprio (VPS). Muda o canal móvel e o risco.
-4. **Canal no celular.** O OpenBot escolhido tem app de iPhone que conecta ao modo servidor; depende da
-   decisão 3.
+2. **Nome do painel.** Resolvida em 2026-12-02: HuggsOS.
+3. **Onde roda.** Servidor da pessoa, com Cloudflare. Proposta no ADR-004: VPS própria atrás de
+   Cloudflare Tunnel e Access; falta confirmar.
+4. **Canal no celular.** O app de iPhone do OpenBot conecta ao modo servidor, pelo subdomínio protegido
+   pelo Access (ADR-004).

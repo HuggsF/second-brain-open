@@ -25,12 +25,12 @@ escrevem na caixa de entrada.
 
 | Contêiner | O que é | Onde roda | Dono do estado |
 |---|---|---|---|
-| Painel | OpenBot da nightly-labs, com um bot por assistente | máquina da pessoa, loopback | conversas e espaços de trabalho dos bots |
-| Servidor MCP do cérebro | `mcp_servers/` novo, sobre `core/retriever.py`, `core/broker.py`, `core/policy/` | máquina da pessoa | nenhum; lê e escreve no vault |
-| Vault privado | Markdown em `BRAIN_VAULT_DIR` | diretório ou repositório privado | notas, vagas, histórias, voz, decisões |
+| Painel | OpenBot da nightly-labs, com um bot por assistente | VPS, loopback, publicado por Cloudflare Tunnel com Access (ADR-004) | conversas e espaços de trabalho dos bots |
+| Servidor MCP do cérebro | `mcp_servers/` novo, sobre `core/retriever.py`, `core/broker.py`, `core/policy/` | VPS, loopback; de fora só com token de serviço do Access | nenhum; lê e escreve no vault |
+| Vault privado | Markdown em `BRAIN_VAULT_DIR` | repositório git privado, clonado na VPS | notas, vagas, histórias, voz, decisões |
 | Perfil privado | `BRAIN_PROFILES_DIR/<nome>/profile.yaml` | diretório privado | vocabulário, cadeia de provedores, orçamento |
 | Índice | SQLite FTS5 (ADR-005 do second-brain-open) | `.runtime/` | derivado, reconstruível |
-| Coletores | comandos do `cli.py` | máquina da pessoa, agendados | marca da última coleta por fonte |
+| Coletores | comandos do `cli.py` | VPS ou máquina da pessoa, agendados | marca da última coleta por fonte |
 | Instância do WhatsApp | Evolution local do repositório `communications` | Docker local, 127.0.0.1 | mensagens no Postgres local |
 
 ## Estratégia
@@ -51,7 +51,7 @@ escrevem na caixa de entrada.
 |---|---|---|
 | Painel de terceiros muda ou some | perde a interface | o cérebro não depende dele: MCP é padrão e o Nexus continua como reserva |
 | Vazamento por skill ou ferramenta de terceiros | dados pessoais saem | nenhuma skill de registro público; ferramentas só do servidor MCP do cérebro |
-| Painel exposto na rede | controle remoto dos bots | loopback, autenticação ligada, auditoria do OpenBot exportada |
+| Painel exposto na rede | controle remoto dos bots | loopback, só Cloudflare Tunnel, login pelo Access |
 | Dado de terceiros na memória | problema de privacidade | coletor só de mensagens próprias, teste com amostra fictícia |
 | Custo de modelo | gasto sem controle | orçamento do perfil e recusa explícita quando estoura |
 | Licença não comercial do OpenBot | uso comercial barrado | a instância é só pessoal (ADR-002) |

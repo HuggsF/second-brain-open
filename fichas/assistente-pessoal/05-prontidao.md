@@ -6,7 +6,7 @@ categorias:
   arquitetura:
     evidencia: fichas/assistente-pessoal/03-arquitetura.md
   maquinas:
-    motivo: "Roda na máquina da pessoa; a decisão entre desktop e servidor próprio está em aberto (ficha.md)."
+    motivo: "VPS própria atrás da Cloudflare, proposta no ADR-004; ainda não provisionada."
   volume:
     motivo: "Uso de uma pessoa; sem medição até a fase 3."
   confiabilidade:
