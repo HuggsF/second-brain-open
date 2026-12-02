@@ -23,7 +23,11 @@ from starlette.routing import Route
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import settings
+from core import ficha as ficha_core
 from core import inbox
+from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, DemandLifecycleService,
+                                   DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
+from core.docs_registry import DocsRegistryError
 from core.vault_docs import DocError, resolve_relative
 
 MAX_NOTA = 200_000
@@ -160,6 +164,241 @@ async def recusar(request: Request) -> JSONResponse:
     return JSONResponse({"caminho": destino.relative_to(settings.vault_dir).as_posix()})
 
 
+# ── Projetos (fichas) e quadro de demandas ─────────────────────────
+
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_ACOES = {Phase.BLOCKED, Phase.CANCELLED}  # têm rota própria, fora dos botões de fase
+MAX_SECAO = 60_000
+ATOR = "painel:hugo"
+
+
+class _Recusa(ValueError):
+    """Pedido malformado (400)."""
+
+
+def _servico() -> DemandLifecycleService:
+    """Serviço com o mesmo catálogo de produtos do `cli.py`, para os portões valerem igual."""
+    from core.geracao import ligacao
+    from core.produtos import ler_produtos
+    svc = DemandLifecycleService(settings.demands_db)
+    svc.set_produtos(list(ler_produtos(ligacao.caminho_produtos())) or None)
+    return svc
+
+
+def _projeto_da_demanda(d: Demand) -> Optional[str]:
+    """A ficha da demanda: o produto da triagem e, antes dela, `classification.projeto` (ADR-009)."""
+    triagem = (d.artefacts or {}).get("triagem")
+    if isinstance(triagem, dict) and isinstance(triagem.get("produto"), str) and triagem["produto"].strip():
+        return triagem["produto"].strip()
+    projeto = (d.classification or {}).get("projeto")
+    return projeto if isinstance(projeto, str) and projeto else None
+
+
+def _cartao(d: Demand) -> Dict[str, Any]:
+    bloqueada = d.phase == Phase.BLOCKED
+    return {"id": d.id, "titulo": d.title, "fase": d.phase.value, "dias": d.days_in_current_phase,
+            "selo": d.phase_age_badge, "bloqueada": bloqueada,
+            "aguardando": (d.blocked_metadata or {}).get("waiting_on", "") if bloqueada else "",
+            "projeto": _projeto_da_demanda(d), "prioridade": d.priority}
+
+
+def _legivel(itens) -> list:
+    from cli import _pendencia_legivel
+    return [_pendencia_legivel(str(i)) for i in itens]
+
+
+def _todas_demandas() -> list:
+    # shortcut: lê até 2000 demandas de uma vez; paginar se o banco passar disso
+    return _servico().list_demands(limit=2000)
+
+
+def _fichas() -> list:
+    raiz = Path(settings.fichas_dir)
+    if not raiz.is_dir():
+        return []
+    return sorted(p for p in raiz.iterdir() if p.is_dir() and _SLUG.match(p.name) and (p / "ficha.md").is_file())
+
+
+def _pasta_da_ficha(slug: str) -> Optional[Path]:
+    """Pasta da ficha dentro de `fichas_dir`; qualquer outra coisa (`..`, `_modelos`, link para fora) é None."""
+    if not _SLUG.match(slug or ""):
+        return None
+    raiz = Path(settings.fichas_dir).resolve()
+    pasta = (raiz / slug).resolve()
+    if pasta.parent != raiz or not (pasta / "ficha.md").is_file():
+        return None
+    return pasta
+
+
+def _campos(arquivo: Path) -> tuple:
+    dados, corpo, _ = ficha_core._ler(arquivo)
+    return (dados or {}), corpo[:MAX_SECAO]
+
+
+def _texto(valor: Any) -> str:
+    return "" if valor is None else str(valor)
+
+
+def _auditorias_da(pasta: Path) -> list:
+    itens = []
+    for arquivo in sorted((pasta / ficha_core.ARQUIVOS[6]).glob("*.md")):
+        if arquivo.name == "_secao.md":
+            continue
+        dados, corpo = _campos(arquivo)
+        itens.append({"arquivo": arquivo.name, "data": _texto(dados.get("data")), "etapa": _texto(dados.get("etapa")),
+                      "veredito": _texto(dados.get("veredito")), "criterio": _texto(dados.get("criterio")),
+                      "pendencia": _texto(dados.get("pendencia")), "texto": corpo})
+    itens.sort(key=lambda a: (a["data"], a["arquivo"]), reverse=True)
+    return itens
+
+
+def _problemas(resultado) -> list:
+    return resultado.problemas + [p for s in resultado.secoes for p in s.problemas]
+
+
+async def projetos(request: Request) -> JSONResponse:
+    demandas_ = _todas_demandas()
+    itens = []
+    for pasta in _fichas():
+        resultado = ficha_core.validar(pasta, settings.base_dir)
+        dados, _ = _campos(pasta / "ficha.md")
+        auditorias = _auditorias_da(pasta)
+        fases = {f.value: 0 for f in Phase}
+        for d in demandas_:
+            if _projeto_da_demanda(d) == pasta.name:
+                fases[d.phase.value] += 1
+        itens.append({"slug": pasta.name, "nome": _texto(dados.get("nome")) or pasta.name,
+                      "porte": _texto(dados.get("porte")), "estado": _texto(dados.get("estado")),
+                      "situacao": resultado.situacao, "problemas": len(_problemas(resultado)),
+                      "ultima_auditoria": auditorias[0]["data"] if auditorias else "", "fases": fases})
+    return JSONResponse({"projetos": itens})
+
+
+async def projeto(request: Request) -> JSONResponse:
+    pasta = _pasta_da_ficha(request.path_params["slug"])
+    if pasta is None:
+        return JSONResponse({"erro": "ficha não encontrada"}, status_code=404)
+    resultado = ficha_core.validar(pasta, settings.base_dir)
+    dados, resumo = _campos(pasta / "ficha.md")
+    secoes = []
+    for s in resultado.secoes:
+        arquivo = pasta / ficha_core.ARQUIVOS[s.numero]
+        texto = _campos(arquivo)[1] if s.numero != 0 and arquivo.is_file() else ""
+        secoes.append({"numero": s.numero, "arquivo": ficha_core.ARQUIVOS[s.numero], "presente": arquivo.exists(),
+                       "situacao": s.situacao, "problemas": s.problemas, "texto": texto})
+    adrs = []
+    for arquivo in sorted((pasta / ficha_core.ARQUIVOS[4]).glob("ADR-*.md")):
+        campos, corpo = _campos(arquivo)
+        titulo = next((l[2:].strip() for l in corpo.splitlines() if l.startswith("# ")), arquivo.stem)
+        adrs.append({"id": _texto(campos.get("id")) or arquivo.stem, "titulo": titulo,
+                     "status": _texto(campos.get("status")), "data": _texto(campos.get("data")),
+                     "arquivo": arquivo.name, "texto": corpo})
+    return JSONResponse({"slug": pasta.name, "nome": _texto(dados.get("nome")) or pasta.name,
+                         "porte": _texto(dados.get("porte")), "estado": _texto(dados.get("estado")),
+                         "situacao": resultado.situacao, "resumo": resumo, "secoes": secoes, "adrs": adrs,
+                         "auditorias": _auditorias_da(pasta), "problemas": _problemas(resultado)})
+
+
+async def demandas(request: Request) -> JSONResponse:
+    filtro = request.query_params.get("projeto") or None
+    fase = request.query_params.get("fase") or None
+    if fase is not None and fase not in {f.value for f in Phase}:
+        return JSONResponse({"erro": f"fase desconhecida: {fase}"}, status_code=400)
+    fases: Dict[str, list] = {f.value: [] for f in Phase}
+    for d in _todas_demandas():
+        if (filtro and _projeto_da_demanda(d) != filtro) or (fase and d.phase.value != fase):
+            continue
+        fases[d.phase.value].append(_cartao(d))
+    return JSONResponse({"fases": fases})
+
+
+def _detalhe(svc: DemandLifecycleService, d: Demand) -> Dict[str, Any]:
+    try:
+        pendencias = _legivel(svc.pendencias(d.id))
+    except DocsRegistryError as exc:
+        pendencias = [str(exc)]
+    # bloqueada sai pelo desbloquear, que volta à fase de origem
+    destinos = [] if d.phase == Phase.BLOCKED else [
+        f.value for f in Phase if f in _VALID_TRANSITIONS.get(d.phase, set()) and f not in _ACOES]
+    return {**_cartao(d), "descricao": d.description, "pendencias": pendencias, "destinos": destinos,
+            "pode_bloquear": d.phase in _BLOCKABLE_PHASES, "pode_desbloquear": d.phase == Phase.BLOCKED,
+            "pode_cancelar": d.phase not in (Phase.DONE, Phase.CANCELLED),
+            "bloqueio": d.blocked_metadata, "cancelamento": d.cancel_metadata,
+            "historico": (d.agent_history or [])[-20:]}
+
+
+async def demanda(request: Request) -> JSONResponse:
+    svc = _servico()
+    d = svc.get_demand(request.path_params["id"].strip().upper())
+    if d is None:
+        return JSONResponse({"erro": "demanda não encontrada"}, status_code=404)
+    return JSONResponse(_detalhe(svc, d))
+
+
+def _motivo(corpo: Dict[str, Any], obrigatorio: bool = True) -> str:
+    motivo = corpo.get("motivo")
+    motivo = motivo.strip() if isinstance(motivo, str) else ""
+    if obrigatorio and not motivo:
+        raise _Recusa("diga o motivo")
+    return motivo[:2000]
+
+
+async def _acao_de_demanda(request: Request, executar) -> JSONResponse:
+    """Roda `executar(svc, id, corpo)` e traduz os erros do serviço; os portões ficam no serviço."""
+    corpo = await _json(request)
+    if corpo is None:
+        return JSONResponse({"erro": "envie JSON"}, status_code=415)
+    svc = _servico()
+    did = request.path_params["id"].strip().upper()
+    try:
+        executar(svc, did, corpo)
+    except _Recusa as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=400)
+    except DemandNotFoundError:
+        return JSONResponse({"erro": "demanda não encontrada"}, status_code=404)
+    except InvalidTransitionError as exc:
+        return JSONResponse({"erro": f"mudança não permitida: {exc}"}, status_code=409)
+    except MissingArtefactError as exc:
+        return JSONResponse({"erro": "o portão desta mudança pede o que ainda falta",
+                             "faltando": _legivel(exc.missing), "detalhe": exc.detail}, status_code=422)
+    except DocsRegistryError as exc:
+        return JSONResponse({"erro": str(exc), "faltando": []}, status_code=422)
+    return JSONResponse(_detalhe(svc, svc.get_demand(did)))
+
+
+async def mudar_fase(request: Request) -> JSONResponse:
+    def executar(svc, did, corpo):
+        try:
+            alvo = Phase(corpo.get("fase"))
+        except ValueError:
+            raise _Recusa(f"fase desconhecida: {corpo.get('fase')}")
+        motivo = _motivo(corpo, obrigatorio=False)
+        svc.transition(did, alvo, actor=ATOR, reason=motivo, rework_reason=motivo)
+    return await _acao_de_demanda(request, executar)
+
+
+async def bloquear(request: Request) -> JSONResponse:
+    def executar(svc, did, corpo):
+        motivo = _motivo(corpo)
+        svc.block_demand(did, waiting_on=motivo, actor=ATOR, reason=motivo)
+    return await _acao_de_demanda(request, executar)
+
+
+async def desbloquear(request: Request) -> JSONResponse:
+    return await _acao_de_demanda(request, lambda svc, did, corpo: svc.unblock_demand(
+        did, actor=ATOR, reason=_motivo(corpo)))
+
+
+async def cancelar(request: Request) -> JSONResponse:
+    return await _acao_de_demanda(request, lambda svc, did, corpo: svc.cancel_demand(
+        did, reason=_motivo(corpo), actor=ATOR))
+
+
+async def nao_encontrada(request: Request) -> JSONResponse:
+    """Rota de API desconhecida não cai no fallback da SPA."""
+    return JSONResponse({"erro": "rota não encontrada"}, status_code=404)
+
+
 class _Cabecalhos(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         resposta = await call_next(request)
@@ -196,6 +435,16 @@ def criar_app(web_dir: Path = WEB_DIR) -> Starlette:
         Route("/api/nota", nota),
         Route("/api/recentes", recentes),
         Route("/api/busca", busca),
+        Route("/api/projetos", projetos),
+        Route("/api/projetos/{slug}", projeto),
+        Route("/api/demandas", demandas),
+        Route("/api/demandas/{id}", demanda),
+        Route("/api/demandas/{id}/fase", mudar_fase, methods=["POST"]),
+        Route("/api/demandas/{id}/bloquear", bloquear, methods=["POST"]),
+        Route("/api/demandas/{id}/desbloquear", desbloquear, methods=["POST"]),
+        Route("/api/demandas/{id}/cancelar", cancelar, methods=["POST"]),
+        Route("/api", nao_encontrada),
+        Route("/api/{resto:path}", nao_encontrada),
         Route("/", front),
         Route("/{caminho:path}", front),
     ]
