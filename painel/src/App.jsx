@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api.js";
-import { blocos } from "./blocos.js";
+import { Nota } from "./Nota.jsx";
+import { Projetos } from "./Projetos.jsx";
 
 const NOMES_DESTINO = {
   notas: "Notas",
@@ -15,6 +16,7 @@ const SECOES = [
   { id: "caixa", nome: "Caixa de entrada" },
   { id: "notas", nome: "Notas" },
   { id: "busca", nome: "Buscar" },
+  { id: "projetos", nome: "Projetos" },
 ];
 
 const notas = (n) => `${n} ${n === 1 ? "nota" : "notas"}`;
@@ -24,23 +26,6 @@ function dataCurta(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-}
-
-function Nota({ texto }) {
-  const lista = useMemo(() => blocos(texto), [texto]);
-  return (
-    <div className="nota">
-      {lista.map((b, i) => {
-        if (b.tipo === "titulo") {
-          const Tag = b.nivel === 1 ? "h2" : "h3";
-          return <Tag key={i}>{b.texto}</Tag>;
-        }
-        if (b.tipo === "lista") return <ul key={i}>{b.itens.map((t, j) => <li key={j}>{t}</li>)}</ul>;
-        if (b.tipo === "citacao") return <blockquote key={i}>{b.texto}</blockquote>;
-        return <p key={i}>{b.texto}</p>;
-      })}
-    </div>
-  );
 }
 
 function Leitor({ caminho, children }) {
@@ -281,6 +266,7 @@ export default function App() {
         {secao === "caixa" && <CaixaDeEntrada destinos={estado?.destinos || Object.keys(NOMES_DESTINO)} aoMudar={atualizar} />}
         {secao === "notas" && <Notas />}
         {secao === "busca" && <Busca />}
+        {secao === "projetos" && <Projetos />}
       </main>
     </div>
   );

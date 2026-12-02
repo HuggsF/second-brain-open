@@ -164,13 +164,102 @@ button:disabled { opacity: 0.55; cursor: progress; }
 .vazio-linha, .dica, .carregando { color: var(--grafite); }
 .aviso { color: var(--alerta); font-weight: 600; }
 
+/* Projetos: fichas no alto, quadro por fase e a ficha embaixo. */
+code { font-size: 0.92em; background: rgba(24, 32, 58, 0.07); padding: 1px 5px; border-radius: 4px; }
+.fichas { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.ficha-item {
+  width: 100%; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 6px;
+  background: rgba(255, 255, 255, 0.45); border: 1px solid var(--linha); border-radius: 6px; padding: 12px 14px;
+}
+.ficha-item:hover { background: var(--folha); }
+.ficha-item.ativo { background: var(--folha); border-color: var(--carimbo); box-shadow: inset 4px 0 0 var(--carimbo); }
+.item-meta { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.situacao { font-size: 0.8rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; border: 1px solid currentColor; }
+.s-verde { color: #1d6b3a; }
+.s-ambar { color: #8a5a00; }
+.s-vermelho { color: var(--alerta); }
+.s-sem-auditoria { color: var(--grafite); }
+.problemas-qtd { color: var(--alerta); font-size: 0.85rem; }
+.barra { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--linha); }
+.barra-vazia { font-size: 0.85rem; color: var(--grafite); }
+.seg { min-width: 6px; }
+.f-intake { background: #9aa3b5; }
+.f-spike { background: #7b6ce0; }
+.f-spec { background: var(--carimbo); }
+.f-dev { background: #2c3a6b; }
+.f-review { background: #c79a00; }
+.f-done { background: #2f8a50; }
+.f-blocked { background: var(--alerta); }
+.f-cancelled { background: #c6ccd8; }
+
+.projeto-topo h2 { font: 700 1.7rem/1.15 var(--titulo); margin: 0 0 2px; letter-spacing: -0.01em; }
+.projeto-topo { margin-bottom: 14px; }
+.quadro { display: grid; grid-template-columns: repeat(6, minmax(160px, 1fr)); gap: 10px; overflow-x: auto;
+  padding-bottom: 6px; }
+.quadro-faixa { grid-template-columns: repeat(2, minmax(160px, 1fr)); margin-top: 10px; }
+.coluna { background: rgba(255, 255, 255, 0.4); border-radius: 6px; padding: 10px 8px; min-height: 120px; }
+.coluna h3 { font: 650 0.95rem/1.2 var(--titulo); margin: 0 4px 8px; display: flex; justify-content: space-between; }
+.qtd { color: var(--grafite); font-weight: 400; }
+.coluna ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cartao {
+  width: 100%; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+  background: var(--folha); border: 1px solid var(--linha); border-radius: 5px; padding: 9px 10px;
+}
+.cartao:hover { border-color: var(--grafite); }
+.cartao.aberto { border-color: var(--carimbo); box-shadow: 0 0 0 1px var(--carimbo); }
+.cartao.movido { animation: chegar 0.3s ease-out; }
+@keyframes chegar { from { background: var(--marca); } to { background: var(--folha); } }
+.cartao-id { font-size: 0.78rem; color: var(--grafite); font-weight: 700; letter-spacing: 0.02em; }
+.cartao-titulo { font-weight: 600; font-size: 0.95rem; line-height: 1.3; }
+.cartao-meta { font-size: 0.82rem; color: var(--grafite); display: inline-flex; align-items: center; gap: 6px; }
+.selo { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.selo-green { background: #2f8a50; }
+.selo-yellow { background: #d9a400; }
+.selo-red { background: var(--alerta); }
+.faixa { margin-top: 12px; }
+.faixa summary, .ficha summary { cursor: pointer; font: 600 1rem/1.3 var(--titulo); padding: 8px 0; }
+
+.detalhe-demanda {
+  position: relative; margin-top: 16px; background: var(--folha); border: 1px solid var(--linha);
+  border-top: 4px solid var(--carimbo); border-radius: 4px; padding: 18px 22px 22px;
+}
+.detalhe-demanda h3 { font: 700 1.35rem/1.2 var(--titulo); margin: 0 0 10px; }
+.detalhe-topo { display: flex; justify-content: space-between; align-items: center; }
+.detalhe-topo .caminho { margin: 0; }
+.fechar { border: 0; background: none; font-size: 1.6rem; line-height: 1; cursor: pointer; padding: 2px 8px; }
+.pendencias, .recusa, .problemas-ficha { border-left: 3px solid var(--marca); padding: 4px 0 4px 12px; margin: 12px 0; }
+.pendencias p, .recusa p, .problemas-ficha p { margin: 0 0 4px; font-weight: 600; }
+.pendencias ul, .recusa ul, .problemas-ficha ul, .problemas { margin: 0; padding-left: 20px; }
+.recusa { border-left-color: var(--alerta); color: var(--alerta); }
+.motivo { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; color: var(--grafite); margin: 12px 0; }
+.motivo input { padding: 10px 12px; border: 2px solid var(--linha); border-radius: 6px; background: #fff; color: var(--tinta); }
+.motivo input:focus { border-color: var(--carimbo); }
+
+.ficha { margin-top: 24px; border-top: 2px solid var(--tinta); padding-top: 8px; }
+.secoes { list-style: none; margin: 0 0 8px; padding: 0; }
+.secoes > li { border-bottom: 1px solid var(--linha); }
+.secoes summary { display: flex; justify-content: space-between; gap: 12px; font: 400 0.95rem/1.4 var(--texto); }
+.situacao-secao, .status-adr { font-size: 0.82rem; font-weight: 700; white-space: nowrap; }
+.ss-ok { color: #1d6b3a; }
+.ss-nao_se_aplica { color: var(--grafite); }
+.ss-problema { color: var(--alerta); }
+.secoes .leitor { min-height: 0; margin: 4px 0 12px; padding: 18px 20px; }
+.pendencia-auditoria { margin: 4px 0; font-size: 0.92rem; }
+
 @media (max-width: 760px) {
   .pagina { padding: 20px 14px 48px; }
+  .quadro { grid-template-columns: repeat(6, minmax(72vw, 1fr)); scroll-snap-type: x mandatory; }
+  .quadro .coluna { scroll-snap-align: start; }
+  .quadro-faixa { grid-template-columns: 1fr; }
+  .detalhe-demanda { padding: 16px; }
+  .acoes button { flex: 1 1 100%; }
   .duas-colunas { grid-template-columns: 1fr; }
   .leitor { padding: 20px 18px; }
   .abas { overflow-x: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .carimbo { animation: none; }
+  .carimbo, .cartao.movido { animation: none; }
+  .quadro { scroll-snap-type: none; }
 }

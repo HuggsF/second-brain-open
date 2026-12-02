@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { barraDeFases, montarQuadro, rotuloDias, textoDaRecusa } from "../src/quadro.js";
+
+test("quadro tem as seis colunas na ordem e a faixa à parte", () => {
+  const q = montarQuadro({ dev: [{ id: "DEM-002" }], blocked: [{ id: "DEM-003" }], intake: [{ id: "DEM-001" }] });
+  assert.deepEqual(q.colunas.map((c) => c.fase), ["intake", "spike", "spec", "dev", "review", "done"]);
+  assert.deepEqual(q.colunas[0].cartoes, [{ id: "DEM-001" }]);
+  assert.deepEqual(q.colunas[1].cartoes, []);
+  assert.deepEqual(q.faixa.map((c) => [c.fase, c.cartoes.length]), [["blocked", 1], ["cancelled", 0]]);
+});
+
+test("quadro sem dados não quebra", () => {
+  const q = montarQuadro(undefined);
+  assert.equal(q.colunas.every((c) => c.cartoes.length === 0), true);
+});
+
+test("barra mostra só as fases com demanda e soma 1", () => {
+  const b = barraDeFases({ intake: 2, dev: 1, done: 0, blocked: 1 });
+  assert.equal(b.total, 4);
+  assert.deepEqual(b.segmentos.map((s) => s.fase), ["intake", "dev", "blocked"]);
+  assert.equal(b.segmentos.reduce((s, x) => s + x.fracao, 0), 1);
+  assert.deepEqual(barraDeFases({}), { total: 0, segmentos: [] });
+});
+
+test("dias na fase em texto curto", () => {
+  assert.equal(rotuloDias(0.4), "hoje");
+  assert.equal(rotuloDias(1.2), "há 1 dia");
+  assert.equal(rotuloDias(6.9), "há 6 dias");
+  assert.equal(rotuloDias(undefined), "hoje");
+});
+
+test("recusa do portão lista o que falta; outra recusa usa a mensagem da API", () => {
+  const portao = textoDaRecusa({ dados: { erro: "x", faltando: ["triagem aprovada"] } }, "spike");
+  assert.deepEqual(portao, { titulo: "Para ir a Spike, falta:", itens: ["triagem aprovada"] });
+  const outra = textoDaRecusa({ message: "m", dados: { erro: "mudança não permitida" } }, "done");
+  assert.deepEqual(outra, { titulo: "mudança não permitida", itens: [] });
+});

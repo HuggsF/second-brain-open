@@ -1,0 +1,57 @@
+// Funções puras da aba Projetos: colunas do quadro, barra de fases e textos de recusa.
+
+export const COLUNAS = ["intake", "spike", "spec", "dev", "review", "done"];
+export const FORA_DO_FLUXO = ["blocked", "cancelled"];
+
+export const NOMES_FASE = {
+  intake: "Entrada",
+  spike: "Spike",
+  spec: "Spec",
+  dev: "Dev",
+  review: "Revisão",
+  done: "Feito",
+  blocked: "Bloqueada",
+  cancelled: "Cancelada",
+};
+
+export const NOMES_SITUACAO = {
+  verde: "Verde",
+  ambar: "Âmbar",
+  vermelho: "Vermelho",
+  "sem auditoria": "Sem auditoria",
+};
+
+// Separa o retorno de /api/demandas nas colunas do fluxo e na faixa à parte, sempre na mesma ordem.
+export function montarQuadro(fases = {}) {
+  const coluna = (fase) => ({ fase, nome: NOMES_FASE[fase], cartoes: fases[fase] || [] });
+  return { colunas: COLUNAS.map(coluna), faixa: FORA_DO_FLUXO.map(coluna) };
+}
+
+// Segmentos da barra de uma ficha: só fases com demanda, com a fração do total.
+export function barraDeFases(contagens = {}) {
+  const ordem = [...COLUNAS, ...FORA_DO_FLUXO];
+  const total = ordem.reduce((s, f) => s + (contagens[f] || 0), 0);
+  if (!total) return { total: 0, segmentos: [] };
+  return {
+    total,
+    segmentos: ordem
+      .filter((f) => contagens[f] > 0)
+      .map((f) => ({ fase: f, nome: NOMES_FASE[f], quantidade: contagens[f], fracao: contagens[f] / total })),
+  };
+}
+
+export function rotuloDias(dias) {
+  const n = Math.floor(Number(dias) || 0);
+  if (n < 1) return "hoje";
+  return n === 1 ? "há 1 dia" : `há ${n} dias`;
+}
+
+// Texto da recusa da API na voz da interface: o que aconteceu e o que falta.
+export function textoDaRecusa(erro, destino) {
+  const dados = erro?.dados || {};
+  const faltando = Array.isArray(dados.faltando) ? dados.faltando : [];
+  if (faltando.length) {
+    return { titulo: `Para ir a ${NOMES_FASE[destino] || destino}, falta:`, itens: faltando };
+  }
+  return { titulo: dados.erro || erro?.message || "A mudança não foi aceita.", itens: [] };
+}
