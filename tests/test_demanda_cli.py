@@ -203,6 +203,20 @@ class TestTriagem(Ambiente):
             (did, "artefato.entregue", {"artefato": "triagem"}),
             (did, "confirmacao.respondida", {"tipo_confirmacao": "triagem", "resposta": "aprovada"})])
 
+    def test_despachante_uma_vez_avisa_a_triagem_pendente(self):
+        import os
+        did = self.nova()
+        self.assertEqual(self.rodar("demanda", "triar", did, "--arquivo", self.triagem_em_arquivo()).exit_code, 0)
+        with mock.patch.dict(os.environ, {"HUGGSOS_LINK_BASE": ""}):
+            self.assertEqual(self.rodar("despachante", "--uma-vez").exit_code, 1)
+        enviadas = []
+        with mock.patch.dict(os.environ, {"HUGGSOS_LINK_BASE": "https://os.exemplo"}),                 mock.patch("core.avisos.enviar", enviadas.append):
+            r = self.rodar("despachante", "--uma-vez")
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertEqual(len(enviadas), 1)
+        self.assertIn(f"{did} · ", enviadas[0])
+        self.assertIn("https://os.exemplo/confirmar/", enviadas[0])
+
     def test_triar_por_arquivo_ja_aprovado(self):
         did = self.nova()
         arq = self.triagem_em_arquivo(trilha="completa", aprovada_por="gestor-demandas", aprovada_em="2026-11-24")

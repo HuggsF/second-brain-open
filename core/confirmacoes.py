@@ -5,6 +5,7 @@ O banco guarda só o sha256 do código; quem lê o banco não consegue montar o 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 import sqlite3
@@ -44,6 +45,15 @@ def _hash(codigo: str) -> str:
     return hashlib.sha256(codigo.encode()).hexdigest()
 
 
+def versao(conteudo) -> str:
+    """Impressão do artefato no momento do pedido: se ele mudar, o link antigo não aprova o novo."""
+    return hashlib.sha256(json.dumps(conteudo, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def novo_codigo() -> str:
+    return secrets.token_urlsafe(32)
+
+
 def _iso(t: datetime) -> str:
     return t.isoformat(timespec="seconds")
 
@@ -62,8 +72,10 @@ class Confirmacoes:
         c.execute("PRAGMA journal_mode=WAL")
         return c
 
-    def pedir(self, demanda: str, tipo: str, evento_id: int, versao: str, agora: datetime) -> str:
-        codigo = secrets.token_urlsafe(32)
+    def pedir(self, demanda: str, tipo: str, evento_id: int, versao: str, agora: datetime,
+              codigo: str | None = None) -> str:
+        """Grava o pedido e devolve o código; *codigo* vem de `novo_codigo` quando o link sai antes."""
+        codigo = codigo or novo_codigo()
         with self._conectar() as c:
             c.execute("INSERT INTO confirmacoes (codigo_hash, demanda, tipo, evento_id, versao, criada, expira)"
                       " VALUES (?, ?, ?, ?, ?, ?, ?)",

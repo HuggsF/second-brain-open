@@ -1133,6 +1133,34 @@ def artefato_eval_cmd(dataset_path, min_valid):
         raise SystemExit(1)
 
 
+@cli.command("despachante")
+@click.option("--uma-vez", is_flag=True, help="Trata os eventos pendentes e sai")
+@click.option("--intervalo", default=15, show_default=True, type=click.IntRange(1, 3600), help="Segundos entre ciclos")
+def despachante_cmd(uma_vez, intervalo):
+    """Pede ao mantenedor, pelo WhatsApp, a confirmação das triagens que chegam pendentes (ADR-006)."""
+    import time
+    from datetime import datetime, timezone
+    from core import avisos, despachante
+    from core.confirmacoes import Confirmacoes
+    from core.eventos import Eventos
+    link_base = os.environ.get("HUGGSOS_LINK_BASE", "").strip()
+    if not link_base.startswith("https://"):
+        click.echo("Defina HUGGSOS_LINK_BASE com o endereço https do painel.")
+        raise SystemExit(1)
+    svc, _ = _servico_demandas()
+    eventos, confirmacoes = Eventos(settings.demands_db), Confirmacoes(settings.demands_db)
+    while True:
+        try:
+            n = despachante.processar(svc, eventos, confirmacoes, avisos.enviar, link_base, datetime.now(timezone.utc))
+            if n:
+                click.echo(f"despachante: {n} evento(s) tratado(s)")
+        except Exception as exc:  # um ciclo ruim não derruba o serviço; o systemd guarda o log
+            click.echo(f"despachante: ciclo falhou ({type(exc).__name__}: {exc})", err=True)
+        if uma_vez:
+            return
+        time.sleep(intervalo)
+
+
 @cli.group("ficha")
 def ficha_grupo():
     """Fichas de projeto: documentação mínima, auditorias por etapa e processos."""

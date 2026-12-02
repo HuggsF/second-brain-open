@@ -1,0 +1,77 @@
+"""Despachante: triagem pendente vira um aviso com link; falha no envio não avança nem duplica."""
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from core.avisos import AvisoFalhou
+from core.confirmacoes import Confirmacoes
+from core.demand_lifecycle import DemandLifecycleService
+from core.despachante import CONSUMIDOR, processar
+from core.eventos import Eventos
+
+AGORA = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+PENDENTE = {"produto": "portal", "t1": False, "t2": False, "t3": False, "t4": False,
+            "trilha_sugerida": "operacional", "criterios_de_aceite": ["feito"]}
+
+
+class DespachanteTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        banco = Path(tmp.name) / "demands.db"
+        self.svc = DemandLifecycleService(banco)
+        self.ev = Eventos(banco)
+        self.cf = Confirmacoes(banco)
+        self.d = self.svc.create_demand("Coletor fictício", tags=None)
+        self.enviadas = []
+
+    def _entregar(self, triagem):
+        self.svc.update_artefact(self.d.id, "triagem", triagem)
+        return self.ev.registrar(self.d.id, "artefato.entregue", "cli", {"artefato": "triagem"})
+
+    def _processar(self, enviar=None):
+        return processar(self.svc, self.ev, self.cf, enviar or self.enviadas.append, "https://os.exemplo", AGORA)
+
+    def _codigo(self, texto):
+        return texto.rsplit("/confirmar/", 1)[1]
+
+    def test_triagem_pendente_gera_um_aviso(self):
+        self._entregar(PENDENTE)
+        self._processar()
+        (texto,) = self.enviadas
+        self.assertTrue(texto.startswith(f"{self.d.id} · Coletor fictício: triagem pronta, trilha sugerida operacional."))
+        tipos = [e.tipo for e in self.ev.pendentes("teste")]
+        self.assertEqual(tipos, ["artefato.entregue", "confirmacao.pedida"])
+        self._processar()  # o próprio confirmacao.pedida não gera outro aviso
+        self.assertEqual(len(self.enviadas), 1)
+        self.assertEqual(self.ev.pendentes(CONSUMIDOR), [])
+
+    def test_triagem_ja_aprovada_nao_gera_aviso(self):
+        self._entregar({**PENDENTE, "trilha": "operacional", "aprovada_por": "mantenedor"})
+        self._processar()
+        self.assertEqual(self.enviadas, [])
+        self.assertEqual(self.ev.pendentes(CONSUMIDOR), [])
+
+    def test_falha_no_envio_nao_avanca_e_nao_duplica(self):
+        self._entregar(PENDENTE)
+
+        def falha(texto):
+            raise AvisoFalhou("Evolution fora do ar")
+        self.assertEqual(self._processar(falha), 0)
+        self.assertEqual(len(self.ev.pendentes(CONSUMIDOR)), 1)
+        self._processar()
+        self.assertEqual(len(self.enviadas), 1)
+        import sqlite3
+        with sqlite3.connect(self.svc.db_path) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM confirmacoes").fetchone()[0], 1)
+
+    def test_link_tem_o_codigo_que_abre_a_confirmacao(self):
+        evento = self._entregar(PENDENTE)
+        self._processar()
+        conf = self.cf.abrir(self._codigo(self.enviadas[0]), AGORA)
+        self.assertEqual((conf.demanda, conf.tipo, conf.evento_id), (self.d.id, "triagem", evento))
+
+
+if __name__ == "__main__":
+    unittest.main()
