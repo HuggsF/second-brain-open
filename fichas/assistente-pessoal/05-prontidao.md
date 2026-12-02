@@ -6,7 +6,7 @@ categorias:
   arquitetura:
     evidencia: fichas/assistente-pessoal/03-arquitetura.md
   maquinas:
-    motivo: "VPS própria atrás da Cloudflare, proposta no ADR-004; ainda não provisionada."
+    motivo: "VPS KVM 2 da Hostinger provisionada em 2026-12-02 (ADR-004); preparo feito por script entregue à pessoa."
   volume:
     motivo: "Uso de uma pessoa; sem medição até a fase 3."
   confiabilidade:

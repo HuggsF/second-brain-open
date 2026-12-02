@@ -1,6 +1,6 @@
 ---
 id: ADR-004
-status: proposto
+status: aceito
 data: 2026-12-02
 ---
 # Hospedagem: servidor próprio atrás da Cloudflare (Tunnel e Access)
@@ -29,9 +29,10 @@ O HuggsOS é diferente em duas peças:
 | 3 | Tudo em Cloudflare Containers | 4 | Sem máquina para administrar | Contêiner escala a zero e o OpenBot precisa de disco e processo contínuos; custo por uso sem teto claro |
 | 4 | Painel no desktop Windows, cérebro em Workers + D1 | 3 | Nada para hospedar além do Worker | Painel só com o computador ligado; app de iPhone sem servidor sempre ligado |
 
-## Decisão (proposta)
+## Decisão
 
-Opção 1:
+Opção 1, confirmada pela pessoa em 2026-12-02. A VPS é uma KVM 2 da Hostinger (2 vCPUs, 8 GB, 100 GB) com
+Ubuntu 26.04 LTS, contratada no data center de Boston (EUA); a troca para São Paulo ficou em aberto.
 
 - Na VPS rodam o OpenBot em modo servidor, o cérebro (núcleo + servidor MCP) e o vault, que é um
   repositório git privado clonado lá.

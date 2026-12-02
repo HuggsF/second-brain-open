@@ -42,7 +42,7 @@ Uma pessoa só: a dona da instância. Não é produto para terceiros nem ferrame
 
 1. **Qual OpenBot.** Resolvida em 2026-12-02: o da nightly-labs, com as condições do ADR-002.
 2. **Nome do painel.** Resolvida em 2026-12-02: HuggsOS.
-3. **Onde roda.** Servidor da pessoa, com Cloudflare. Proposta no ADR-004: VPS própria atrás de
-   Cloudflare Tunnel e Access; falta confirmar.
+3. **Onde roda.** Resolvida em 2026-12-02: VPS KVM 2 da Hostinger atrás de Cloudflare Tunnel e Access
+   (ADR-004). Em aberto: trocar o data center de Boston para São Paulo.
 4. **Canal no celular.** O app de iPhone do OpenBot conecta ao modo servidor, pelo subdomínio protegido
    pelo Access (ADR-004).
