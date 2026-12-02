@@ -17,3 +17,4 @@ tomada no dia em que foi escrita.
 | [ADR-003](ADR-003-politica-central.md) | Uma política central decide cada chamada de ferramenta |
 | [ADR-004](ADR-004-nucleo-com-perfis.md) | Núcleo que não nomeia a organização; vocabulário em perfis |
 | [ADR-005](ADR-005-busca-textual.md) | Busca de texto completo em SQLite, sem banco vetorial |
+| [ADR-008](ADR-008-perfis-fora-do-repositorio.md) | Perfis podem morar fora do repositório (`BRAIN_PROFILES_DIR`); proposto |
