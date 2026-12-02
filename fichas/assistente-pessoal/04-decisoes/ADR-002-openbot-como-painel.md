@@ -19,8 +19,13 @@ compatível com a API da OpenAI.
 
 1. **OpenBot da CopilotKit como painel; o cérebro como servidor MCP.** Interface pronta, com aprovação e
    auditoria; o cérebro continua independente do painel.
-2. **OpenBot da nightly-labs.** Usa as assinaturas que a pessoa já tem (Claude Code, Codex, Grok), mas a
-   licença é PolyForm Noncommercial e não há MCP documentado na página consultada.
+2. **OpenBot da nightly-labs.** Usa as assinaturas que a pessoa já tem (Claude Code, Codex, Grok), roda
+   como servidor sempre ligado e tem app de iPhone. A licença PolyForm Noncommercial não impede este uso,
+   que é só pessoal (confirmado em 2026-12-02). O problema é o padrão de execução: depois do consentimento
+   inicial, os agentes rodam com `danger-full-access` e `approvalPolicy: never`, e a página não descreve
+   um jeito geral de adicionar servidores MCP (há consentimento de ferramenta MCP "Ask first" e modo
+   "Workspace-only"). Usá-lo exigiria fixar esses dois controles e provar que o servidor MCP do cérebro
+   conecta.
 3. **OpenClaw.** Canais de mensagem prontos (WhatsApp, Telegram), mas tem vulnerabilidades críticas
    publicadas em 2026 e um registro de skills que sofreu campanha de malware.
 4. **Construir o painel no Nexus.** Controle total, mas é construir de novo o que o painel de terceiros

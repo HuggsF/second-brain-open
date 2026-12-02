@@ -7,7 +7,7 @@ repositorio: https://github.com/HuggsF/second-brain-open
 data: 2026-12-02
 origem: Canvas de uma página do arc42
 ---
-# Assistente pessoal
+# HuggsOS — assistente pessoal
 
 Uma instância pessoal do second-brain-open, usada como memória e regras de um assistente com vários
 bots, operados por um painel de comunicação (OpenBot). Esta ficha está na etapa de desenho: nada do que
@@ -41,11 +41,11 @@ Uma pessoa só: a dona da instância. Não é produto para terceiros nem ferrame
 ## Decisões em aberto
 
 1. **Qual OpenBot.** Há dois projetos com esse nome lançados como alternativa ao Grok Bot: o da CopilotKit
-   (licença MIT, MCP, permissões, aprovações e auditoria) e o da nightly-labs (licença PolyForm
-   Noncommercial, usa as assinaturas que a pessoa já tem). A arquitetura foi escrita para o da CopilotKit;
-   ver ADR-002.
-2. **Nome do painel.** "KOS" é o nome de um sistema de outra organização; a instância pessoal precisa de
-   outro nome para não misturar os dois.
+   (licença MIT, MCP, permissões, aprovações e auditoria) e o da nightly-labs (usa as assinaturas que a
+   pessoa já tem; a licença não comercial serve, porque o uso é só pessoal; roda sem aprovação por
+   padrão). Ver ADR-002.
+2. **Nome do painel.** Proposto: HuggsOS (alternativas citadas pela pessoa: HuggsWorkForce,
+   AgentWorkForce, HuggsTeamWorks). "KOS" fica de fora por ser o nome de um sistema de outra organização.
 3. **Onde roda.** Desktop Windows da pessoa ou um servidor próprio (VPS). Muda o canal móvel e o risco.
 4. **Canal no celular.** O OpenBot da CopilotKit tem acesso móvel em acesso antecipado; até lá, o celular
    fica fora do escopo.
