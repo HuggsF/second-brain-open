@@ -40,6 +40,7 @@ coletor). As fases 4 e 5 entram só se as anteriores passarem nos critérios de 
 ## Fora de escopo
 
 - Uso por outras pessoas ou por uma empresa.
-- Envio automático de qualquer coisa em nome da pessoa.
+- Envio automático de qualquer coisa em nome da pessoa. O aviso ao próprio mantenedor pelo
+  WhatsApp não é envio em nome dele (ADR-006).
 - Substituir o currículo mestre, o LinkedIn ou o e-mail: o assistente lê e propõe; a fonte continua lá.
 - Canal no celular, até o painel ter acesso móvel estável.
