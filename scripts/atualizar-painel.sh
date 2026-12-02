@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Instala ou atualiza o painel HuggsOS na VPS e confere o resultado.
+#
+#   sudo bash atualizar-painel.sh [--ramo feat/projetos-huggsos] [--dist /home/hugo/painel-dist.tgz]
+#
+# Roda como root. Tudo do app roda como o usuário `cerebro` (sem login). Nada escuta em rede: o painel
+# usa o socket Unix /run/huggsos/painel.sock, numa pasta 0750 do cerebro; o cérebro segue em 127.0.0.1.
+# Sem Node >= 22 na VPS, passe --dist com o front já compilado (tar.gz da pasta painel/dist).
+set -euo pipefail
+
+RAMO="feat/projetos-huggsos"
+DIST=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ramo) RAMO="$2"; shift 2 ;;
+    --dist) DIST="$2"; shift 2 ;;
+    *) echo "opção desconhecida: $1" >&2; exit 2 ;;
+  esac
+done
+
+BASE=/srv/huggsos
+APP=$BASE/app
+VENV=$APP/.venv
+FICHAS=$BASE/fichas
+RUNTIME=$BASE/runtime
+BANCO=$RUNTIME/demands.db
+SOQUETE=/run/huggsos/painel.sock
+DONO=cerebro
+
+[ "$(id -u)" -eq 0 ] || { echo "rode com sudo" >&2; exit 1; }
+como() { sudo -u "$DONO" env HOME="$RUNTIME" npm_config_cache="$RUNTIME/.npm" "$@"; }
+
+echo "== 1. código: $RAMO"
+como git -C "$APP" fetch --quiet origin "$RAMO"
+como git -C "$APP" checkout --quiet -B "$RAMO" "origin/$RAMO"
+como git -C "$APP" log --oneline -1
+
+echo "== 2. dependências e front"
+como "$VENV/bin/pip" install --quiet -r "$APP/requirements.txt"
+if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ]; then
+  (cd "$APP/painel" && como npm ci --no-audit --no-fund && como npm run build)
+elif [ -n "$DIST" ]; then
+  como rm -rf "$APP/painel/dist.novo"
+  como mkdir -p "$APP/painel/dist.novo"
+  tar -xzf "$DIST" -C "$APP/painel/dist.novo" --no-same-owner
+  chown -R "$DONO:$DONO" "$APP/painel/dist.novo"
+  como rm -rf "$APP/painel/dist"
+  como mv "$APP/painel/dist.novo" "$APP/painel/dist"
+  [ -f "$APP/painel/dist/index.html" ] || { echo "o --dist não tem index.html na raiz" >&2; exit 1; }
+else
+  echo "sem Node >= 22 e sem --dist: compile o front fora e passe --dist" >&2; exit 1
+fi
+
+echo "== 3. fichas e banco fora do repositório (ADR-009)"
+install -d -o "$DONO" -g "$DONO" -m 750 "$FICHAS" "$RUNTIME"
+# -n: nunca sobrescreve o que já está na VPS; só traz arquivos novos (uma auditoria nova, por exemplo)
+cp -rn "$APP/fichas/_modelos" "$APP/fichas/assistente-pessoal" "$FICHAS/"
+chown -R "$DONO:$DONO" "$FICHAS"
+chmod -R u+rwX,g+rX,g-w,o-rwx "$FICHAS"
+
+echo "== 4. serviços"
+install -d -m 755 /etc/systemd/system/cerebro-mcp.service.d
+cat > /etc/systemd/system/cerebro-mcp.service.d/fichas-e-demandas.conf <<EOF
+[Service]
+Environment=BRAIN_FICHAS_DIR=$FICHAS
+Environment=BRAIN_DEMANDS_DB=$BANCO
+EOF
+cat > /etc/systemd/system/huggsos-painel.service <<EOF
+[Unit]
+Description=HuggsOS - painel (socket Unix, sem porta)
+After=network.target
+
+[Service]
+User=$DONO
+Group=$DONO
+WorkingDirectory=$APP
+Environment=BRAIN_VAULT_DIR=$BASE/vault
+Environment=BRAIN_PROFILES_DIR=$BASE/perfis
+Environment=BRAIN_PROFILE=pessoal
+Environment=BRAIN_INDEX_PATH=$RUNTIME/indice-busca.db
+Environment=BRAIN_FICHAS_DIR=$FICHAS
+Environment=BRAIN_DEMANDS_DB=$BANCO
+Environment=PAINEL_UDS=$SOQUETE
+RuntimeDirectory=huggsos
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=$VENV/bin/python $APP/backend/painel_api.py
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$BASE
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --quiet huggsos-painel
+systemctl restart cerebro-mcp huggsos-painel
+for _ in $(seq 1 30); do [ -S "$SOQUETE" ] && break; sleep 0.5; done
+
+echo "== 5. verificações"
+falhou=0
+for s in huggsos-painel cerebro-mcp; do
+  printf '%-16s %s\n' "$s" "$(systemctl is-active "$s" || true)"
+  [ "$(systemctl is-active "$s" || true)" = active ] || falhou=1
+done
+for rota in projetos demandas; do
+  saida=$(sudo -u "$DONO" curl -s -w '\n%{http_code}' --unix-socket "$SOQUETE" "http://x/api/$rota" || true)
+  codigo=${saida##*$'\n'}
+  corpo=${saida%$'\n'*}
+  resumo=$(printf '%s' "$corpo" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+if "projetos" in d:
+    assert d["projetos"], "nenhuma ficha"
+    print(len(d["projetos"]), "fichas:", ", ".join(p["slug"] for p in d["projetos"]))
+else:
+    print(sum(len(v) for v in d["fases"].values()), "demandas")
+' 2>&1) || { resumo="JSON inválido ou vazio: $resumo"; falhou=1; }
+  echo "/api/$rota -> $codigo; $resumo"
+  [ "$codigo" = 200 ] || falhou=1
+done
+if sudo -u openbot curl -s -o /dev/null --unix-socket "$SOQUETE" http://x/api/projetos 2>/dev/null; then
+  echo "openbot ALCANÇOU o painel: isso não pode acontecer"; falhou=1
+else
+  echo "openbot não alcança o painel (permissão negada no socket): ok"
+fi
+ls -ld /run/huggsos "$SOQUETE"
+exit $falhou
