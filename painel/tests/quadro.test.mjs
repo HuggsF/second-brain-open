@@ -1,6 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barraDeFases, montarQuadro, rotuloDias, textoDaRecusa } from "../src/quadro.js";
+import { barraDeFases, itensDoPasso, montarQuadro, rotuloDias, textoDaRecusa } from "../src/quadro.js";
+
+test("passo do caminho: feito, falta, nada a cumprir e definido na triagem", () => {
+  assert.deepEqual(itensDoPasso({ estado: "adiante", exige: null, falta: [] }), { frase: "definido na triagem", itens: [] });
+  assert.deepEqual(itensDoPasso({ estado: "adiante", exige: [], falta: [] }), { frase: "nada a cumprir", itens: [] });
+  assert.deepEqual(itensDoPasso({ estado: "atual", exige: ["a", "b"], falta: ["b", "c"] }), {
+    frase: "",
+    itens: [{ texto: "a", feito: true }, { texto: "b", feito: false }, { texto: "c", feito: false }],
+  });
+  assert.deepEqual(itensDoPasso({ estado: "passou", exige: ["triagem aprovada"], falta: [] }).itens,
+    [{ texto: "triagem aprovada", feito: true }]);
+});
 
 test("quadro tem as seis colunas na ordem e a faixa à parte", () => {
   const q = montarQuadro({ dev: [{ id: "DEM-002" }], blocked: [{ id: "DEM-003" }], intake: [{ id: "DEM-001" }] });

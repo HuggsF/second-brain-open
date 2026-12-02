@@ -40,6 +40,25 @@ export function barraDeFases(contagens = {}) {
   };
 }
 
+export const TRILHAS = {
+  operacional: { nome: "Operacional", explica: "rotina de manutenção; só pede uma evidência de que funcionou no fim" },
+  correcao_direta: { nome: "Correção direta", explica: "conserto de bug; pede um teste que mostra o bug antes de mexer" },
+  leve: { nome: "Leve", explica: "mudança pequena; pede a lista do que significa pronto" },
+  completa: { nome: "Completa", explica: "coisa nova e grande; pede visão, histórias, telas e regras" },
+};
+
+// O que mostrar em cada passagem do caminho: itens com feito/falta, ou uma frase quando não há itens.
+export function itensDoPasso(passo) {
+  if (passo.exige === null) return { frase: "definido na triagem", itens: [] };
+  if (passo.estado === "passou") return { frase: passo.exige.length ? "" : "nada a cumprir", itens: passo.exige.map((t) => ({ texto: t, feito: true })) };
+  if (!passo.exige.length && !passo.falta.length) return { frase: "nada a cumprir", itens: [] };
+  const falta = new Set(passo.falta);
+  const itens = passo.exige.map((t) => ({ texto: t, feito: !falta.has(t) }));
+  // o portão pode faltar coisas além do exigido (página em proposta, por exemplo)
+  for (const t of passo.falta) if (!passo.exige.includes(t)) itens.push({ texto: t, feito: false });
+  return { frase: "", itens };
+}
+
 export function rotuloDias(dias) {
   const n = Math.floor(Number(dias) || 0);
   if (n < 1) return "hoje";

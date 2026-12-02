@@ -232,6 +232,20 @@ code { font-size: 0.92em; background: rgba(24, 32, 58, 0.07); padding: 1px 5px; 
 .pendencias p, .recusa p, .problemas-ficha p { margin: 0 0 4px; font-weight: 600; }
 .pendencias ul, .recusa ul, .problemas-ficha ul, .problemas { margin: 0; padding-left: 20px; }
 .recusa { border-left-color: var(--alerta); color: var(--alerta); }
+.triagem { margin: 8px 0 12px; font-size: 0.95rem; }
+.caminho-fases { list-style: none; margin: 0 0 8px; padding: 0; border-left: 2px solid var(--linha); }
+.passo { padding: 6px 0 8px 14px; position: relative; }
+.passo-nome { font-weight: 600; display: inline-flex; gap: 8px; align-items: baseline; }
+.passo-marca { width: 1.1em; display: inline-block; text-align: center; }
+.passo-passou .passo-nome { color: #1d6b3a; }
+.passo-atual { background: var(--carimbo-claro); border-radius: 0 6px 6px 0; }
+.passo-atual .passo-nome { color: var(--carimbo); }
+.passo-adiante .passo-nome { color: var(--grafite); font-weight: 400; }
+.passo-frase { display: block; margin-left: calc(1.1em + 8px); font-size: 0.88rem; color: var(--grafite); }
+.passo ul { list-style: none; margin: 2px 0 0 calc(1.1em + 8px); padding: 0; font-size: 0.92rem; }
+.passo li.feito { color: #1d6b3a; }
+.passo li.falta { color: var(--alerta); }
+.passo-adiante li.falta { color: var(--grafite); }
 .motivo { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; color: var(--grafite); margin: 12px 0; }
 .motivo input { padding: 10px 12px; border: 2px solid var(--linha); border-radius: 6px; background: #fff; color: var(--tinta); }
 .motivo input:focus { border-color: var(--carimbo); }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { Nota } from "./Nota.jsx";
-import { NOMES_FASE, NOMES_SITUACAO, barraDeFases, montarQuadro, rotuloDias, textoDaRecusa } from "./quadro.js";
+import { NOMES_FASE, NOMES_SITUACAO, TRILHAS, barraDeFases, itensDoPasso, montarQuadro, rotuloDias, textoDaRecusa } from "./quadro.js";
 
 const SELO = { green: "em dia", yellow: "parada há alguns dias", red: "parada há muito tempo" };
 const ACOES = {
@@ -60,6 +60,49 @@ function Coluna({ coluna, aberta, movida, aoAbrir }) {
   );
 }
 
+function Triagem({ triagem }) {
+  const trilha = TRILHAS[triagem.trilha];
+  if (triagem.estado === "ausente") {
+    return <p className="triagem">Triagem: <strong>não feita.</strong> É ela que escolhe a trilha, e a trilha define o que cada passagem cobra.</p>;
+  }
+  return (
+    <p className="triagem">
+      Triagem: <strong>{triagem.estado === "aprovada" ? `aprovada por ${triagem.aprovada_por}` : "esperando aprovação"}</strong>
+      {trilha && <> · trilha <strong>{trilha.nome}</strong>: {trilha.explica}</>}
+    </p>
+  );
+}
+
+function Caminho({ passos }) {
+  return (
+    <ol className="caminho-fases" aria-label="Caminho da demanda">
+      {passos.map((p) => {
+        const { frase, itens } = itensDoPasso(p);
+        return (
+          <li key={p.de} className={`passo passo-${p.estado}`}>
+            <span className="passo-nome">
+              <span className="passo-marca" aria-hidden="true">{p.estado === "passou" ? "✓" : p.estado === "atual" ? "●" : "○"}</span>
+              {NOMES_FASE[p.de]} → {NOMES_FASE[p.para]}
+              <span className="sr"> ({{ passou: "cumprida", atual: "próxima passagem", adiante: "mais adiante" }[p.estado]})</span>
+            </span>
+            {frase && <span className="passo-frase">{frase}</span>}
+            {itens.length > 0 && (
+              <ul>
+                {itens.map((i) => (
+                  <li key={i.texto} className={i.feito ? "feito" : "falta"}>
+                    <span aria-hidden="true">{i.feito ? "✓" : "✗"}</span> {i.texto}
+                    <span className="sr">{i.feito ? " (feito)" : " (falta)"}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function DetalheDemanda({ id, aoMudar, aoFechar }) {
   const [d, setD] = useState(null);
   const [motivo, setMotivo] = useState("");
@@ -104,12 +147,8 @@ function DetalheDemanda({ id, aoMudar, aoFechar }) {
       </div>
       <h3 id="titulo-demanda">{d.titulo}</h3>
       {d.descricao && <Nota texto={d.descricao} />}
-      {d.pendencias.length > 0 && (
-        <div className="pendencias">
-          <p>Para sair de {NOMES_FASE[d.fase]}, falta:</p>
-          <ul>{d.pendencias.map((p) => <li key={p}>{p}</li>)}</ul>
-        </div>
-      )}
+      <Triagem triagem={d.triagem} />
+      <Caminho passos={d.caminho} />
       <label className="motivo">
         Motivo
         <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por que esta mudança" />
