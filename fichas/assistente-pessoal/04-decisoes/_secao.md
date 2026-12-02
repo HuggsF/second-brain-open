@@ -8,6 +8,7 @@ aplica: sim
 | ADR | Decisão | Status |
 |---|---|---|
 | [ADR-001](ADR-001-instancia-pessoal-fora-da-empresa.md) | O assistente é uma instância pessoal deste núcleo, fora de qualquer sistema de empregador | proposto |
-| [ADR-002](ADR-002-openbot-como-painel.md) | OpenBot da nightly-labs como painel; o cérebro servido por MCP | aceito |
+| [ADR-002](ADR-002-openbot-como-painel.md) | OpenBot da nightly-labs como painel; o cérebro servido por MCP | substituído pelo ADR-005 |
 | [ADR-003](ADR-003-coletores-so-propoem.md) | Coletores só propõem; nada vira nota sem revisão | proposto |
 | [ADR-004](ADR-004-hospedagem-vps-atras-da-cloudflare.md) | VPS própria atrás de Cloudflare Tunnel e Access | aceito |
+| [ADR-005](ADR-005-painel-proprio-com-ag-ui.md) | Painel próprio (HuggsOS) falando com os agentes por AG-UI | aceito |

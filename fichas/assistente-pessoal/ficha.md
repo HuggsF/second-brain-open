@@ -10,13 +10,13 @@ origem: Canvas de uma página do arc42
 # HuggsOS — assistente pessoal
 
 Uma instância pessoal do second-brain-open, usada como memória e regras de um assistente com vários
-bots, operados por um painel de comunicação (OpenBot da nightly-labs). Esta ficha está na etapa de desenho: nada do que
+bots, operados por um painel de comunicação (HuggsOS, com agentes por AG-UI). Esta ficha está na etapa de desenho: nada do que
 ela descreve está construído, exceto o núcleo que ela reaproveita.
 
 ## O que é
 
 Três camadas. O **cérebro** é o núcleo deste repositório, com um vault privado e um perfil privado
-(ADR-008 do second-brain-open), servido por MCP. O **painel** é o OpenBot, onde moram os assistentes e onde
+(ADR-008 do second-brain-open), servido por MCP. O **painel** é o HuggsOS, interface própria onde moram os assistentes e onde
 a pessoa conversa, aprova e acompanha. Os **coletores** trazem material de fora (mensagens próprias,
 e-mail, commits, exportações) e só propõem notas; nada entra no vault sem revisão.
 
@@ -40,9 +40,9 @@ Uma pessoa só: a dona da instância. Não é produto para terceiros nem ferrame
 
 ## Decisões em aberto
 
-1. **Qual OpenBot.** Resolvida em 2026-12-02: o da nightly-labs, com as condições do ADR-002.
+1. **Painel.** Resolvida em 2026-12-02: painel próprio (HuggsOS) com agentes por AG-UI (ADR-005, que
+   substitui o ADR-002).
 2. **Nome do painel.** Resolvida em 2026-12-02: HuggsOS.
 3. **Onde roda.** Resolvida em 2026-12-02: VPS KVM 2 da Hostinger atrás de Cloudflare Tunnel e Access
    (ADR-004). Em aberto: trocar o data center de Boston para São Paulo.
-4. **Canal no celular.** O app de iPhone do OpenBot conecta ao modo servidor, pelo subdomínio protegido
-   pelo Access (ADR-004).
+4. **Canal no celular.** O próprio painel, pelo navegador, em `os.huggs.tech` com o login do Access.

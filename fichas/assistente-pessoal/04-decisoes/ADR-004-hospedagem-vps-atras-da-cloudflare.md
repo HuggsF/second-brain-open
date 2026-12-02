@@ -49,4 +49,5 @@ Ubuntu 26.04 LTS, contratada no data center de Boston (EUA); a troca para São P
 - A VPS entra na prontidão (máquinas, monitoramento, backup do vault por `git push` agendado).
 - Falta confirmar na fase 2 que o conector personalizado do Claude aceita os cabeçalhos do token de
   serviço do Access. Se não aceitar, o cérebro também recebe um token fixo próprio, verificado no servidor.
+- O ADR-005 trocou o OpenBot pelo painel próprio; a hospedagem não muda.
 - Se a VPS for desligada, o painel e o cérebro param juntos. O vault continua no repositório privado.

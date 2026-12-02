@@ -22,7 +22,7 @@ coletor). As fases 4 e 5 entram só se as anteriores passarem nos critérios de 
 ## Solução
 
 - O vault privado é a memória única: vagas, histórias, voz, decisões e diário viram notas.
-- O OpenBot é o painel. Cada assistente é um bot com instruções e ferramentas próprias: **Diário**
+- O HuggsOS é o painel, uma interface própria. Cada assistente é um agente com instruções e ferramentas próprias: **Diário**
   (decisões e notas do dia), **Vagas** (radar, triagem, currículo por vaga), **Growth** (posts, histórias,
   voz) e **Comunicação** (triagem de mensagens e rascunhos de resposta).
 - Os bots leem e propõem pelo servidor MCP do cérebro, que passa pela política central e pelo orçamento.
@@ -31,7 +31,7 @@ coletor). As fases 4 e 5 entram só se as anteriores passarem nos critérios de 
 ## Armadilhas
 
 - **Assistente que age sozinho.** Enviar mensagem, publicar post ou se candidatar é sempre ação com
-  aprovação humana, nas duas barreiras (fronteiras do OpenBot e política do núcleo).
+  aprovação humana, pela política do núcleo e por eventos de aprovação no painel.
 - **Dado da empresa na memória pessoal.** Material do empregador não entra. As histórias de trabalho
   entram já classificadas e sem nomes, como no banco de histórias.
 - **Dado de terceiros.** Mensagens recebidas de outras pessoas não viram nota; só o que a pessoa escreveu.

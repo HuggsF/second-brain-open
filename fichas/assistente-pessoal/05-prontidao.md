@@ -12,7 +12,7 @@ categorias:
   confiabilidade:
     motivo: "Nada construído ainda; o servidor MCP herda o circuit breaker do núcleo na fase 1."
   monitoramento:
-    motivo: "Nada construído ainda; rastreio do núcleo e auditoria do OpenBot entram nas fases 1 e 2."
+    motivo: "Nada construído ainda; rastreio do núcleo entra na fase 1 e o do painel na fase 2."
   seguranca:
     evidencia: fichas/assistente-pessoal/09-privacidade.md
   automacao:
@@ -20,7 +20,7 @@ categorias:
   crescimento:
     motivo: "Não há plano de crescimento: atende uma pessoa."
   dependencias:
-    motivo: "OpenBot da nightly-labs escolhido (ADR-002); a conexão MCP é provada na fase 2."
+    motivo: "Painel próprio com AG-UI e Claude Agent SDK (ADR-005); dependências entram na fase 2."
   lancamento:
     motivo: "Etapa de desenho; o plano por fases está em 10-execucao.md."
 ---

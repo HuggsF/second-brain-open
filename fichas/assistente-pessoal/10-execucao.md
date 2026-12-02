@@ -20,7 +20,7 @@ passando e a auditoria da fase escrita em `06-auditorias/`.
 |---|---|---|---|
 | 0 | `BRAIN_PROFILES_DIR` (ADR-008 do núcleo); perfil e vault privados criados fora do repositório | CA1 | nada |
 | 1 | Servidor MCP do cérebro (`buscar`, `ler_nota`, `propor_nota`, `listar_propostas`) e caixa de entrada | CA2 | fase 0 |
-| 2 | OpenBot instalado em loopback, bot Diário conectado ao servidor MCP; permissões e fronteiras configuradas | CA3, CA4 | fase 1 e ADR-002 confirmado |
+| 2 | Painel HuggsOS (a partir do Nexus) em `os.huggs.tech` com Access; assistente Diário como endpoint AG-UI do Claude Agent SDK, com as ferramentas do servidor MCP | CA3, CA4 | fase 1 |
 | 3 | Coletor de mensagens próprias do WhatsApp e coletor de commits, só gerando propostas | CA5 | fase 1 |
 | 4 | Bots Vagas e Growth; `registrar_vaga`; estado das vagas migrado do artefato para o vault; banco de histórias e perfil de voz como notas | CA6 | fases 2 e 3 |
 | 5 | Bot Comunicação (resumo e rascunho, sem envio); canal no celular quando o painel tiver acesso móvel | CA4 | fase 4 |

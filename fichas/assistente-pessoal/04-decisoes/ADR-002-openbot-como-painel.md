@@ -1,6 +1,6 @@
 ---
 id: ADR-002
-status: aceito
+status: substituido
 data: 2026-12-02
 ---
 # OpenBot da nightly-labs como painel; o cérebro servido por MCP
@@ -51,3 +51,5 @@ Opção 2, escolhida pela pessoa em 2026-12-02: o OpenBot da nightly-labs, com t
   de provedores do núcleo.
 - O app de iPhone e o modo servidor reabrem a decisão de onde o painel roda (ficha.md).
 - A licença não comercial vale enquanto o uso for só pessoal.
+
+Substituído pelo ADR-005 em 2026-12-02: a pessoa quer uma interface própria.

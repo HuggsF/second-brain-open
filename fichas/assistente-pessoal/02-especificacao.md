@@ -29,9 +29,9 @@ publica ou chama serviço externo.
 `coletado_em` e o trecho de origem. Aprovar move para o lugar definitivo com `status: ativo`; recusar
 move para `inbox/_recusadas/`. Nada é apagado.
 
-**R4. Painel.** O OpenBot roda só em loopback, com autenticação ligada. Cada bot tem instruções versionadas
-no diretório privado, ferramentas do servidor MCP do cérebro e nenhuma ferramenta de shell, arquivo ou
-navegador fora do próprio espaço de trabalho, salvo quando a fase disser o contrário.
+**R4. Painel.** O HuggsOS é servido pelo backend em loopback e publicado só pelo Cloudflare Tunnel, com
+login do Cloudflare Access. Cada assistente é um endpoint AG-UI com instruções versionadas no diretório
+privado e só com as ferramentas do servidor MCP do cérebro (ADR-005).
 
 **R5. Assistentes.**
 - **Diário:** registra decisões e notas do dia como propostas; responde "o que decidi sobre X".

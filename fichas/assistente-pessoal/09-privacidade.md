@@ -13,7 +13,7 @@ aplica: sim
 | Nome e contato de recrutadores | terceiros | conversas e vagas | nota da vaga, só o necessário para retomar o contato |
 | Vagas, candidaturas, entrevistas | a própria pessoa | buscas e conversas | vault privado |
 | Histórias de trabalho | a própria pessoa e o empregador | dailies e decisões | vault privado, classificadas e sem nomes |
-| Conversas com os bots | a própria pessoa | painel | armazenamento do OpenBot, local |
+| Conversas com os assistentes | a própria pessoa | painel | backend do HuggsOS na VPS |
 
 ## Riscos e salvaguardas
 
