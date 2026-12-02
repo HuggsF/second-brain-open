@@ -5,9 +5,13 @@ import "@fontsource/atkinson-hyperlegible-next/400.css";
 import "@fontsource/atkinson-hyperlegible-next/600.css";
 import "./estilo.css";
 import App from "./App.jsx";
+import Confirmar from "./Confirmar.jsx";
+import { codigoDaUrl } from "./quadro.js";
+
+const codigo = codigoDaUrl(window.location.pathname);
 
 createRoot(document.getElementById("raiz")).render(
   <StrictMode>
-    <App />
+    {codigo ? <Confirmar codigo={codigo} /> : <App />}
   </StrictMode>,
 );

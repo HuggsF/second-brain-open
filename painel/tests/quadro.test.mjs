@@ -47,3 +47,13 @@ test("recusa do portão lista o que falta; outra recusa usa a mensagem da API", 
   const outra = textoDaRecusa({ message: "m", dados: { erro: "mudança não permitida" } }, "done");
   assert.deepEqual(outra, { titulo: "mudança não permitida", itens: [] });
 });
+
+test("código da página de confirmação só no formato emitido", async () => {
+  const { codigoDaUrl } = await import("../src/quadro.js");
+  const bom = "Ab_-".repeat(10) + "xyz";
+  assert.equal(codigoDaUrl(`/confirmar/${bom}`), bom);
+  assert.equal(codigoDaUrl(`/confirmar/${bom}/`), bom);
+  for (const ruim of ["/confirmar/", "/confirmar/../x", "/confirmar/curto", "/outra/" + bom, "/", `/confirmar/${"a".repeat(65)}`]) {
+    assert.equal(codigoDaUrl(ruim), null, ruim);
+  }
+});

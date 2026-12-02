@@ -30,4 +30,6 @@ export const api = {
   demanda: (id) => pedir(demanda(id)),
   mudarFase: (id, fase, motivo) => postar(`${demanda(id)}/fase`, { fase, motivo }),
   acao: (id, acao, motivo) => postar(`${demanda(id)}/${acao}`, { motivo }),
+  confirmacao: (codigo) => pedir(`/api/confirmacoes/${encodeURIComponent(codigo)}`),
+  responder: (codigo, corpo) => postar(`/api/confirmacoes/${encodeURIComponent(codigo)}`, corpo),
 };

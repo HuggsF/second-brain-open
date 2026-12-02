@@ -73,7 +73,7 @@ function Triagem({ triagem }) {
   );
 }
 
-function Caminho({ passos }) {
+export function Caminho({ passos }) {
   return (
     <ol className="caminho-fases" aria-label="Caminho da demanda">
       {passos.map((p) => {
