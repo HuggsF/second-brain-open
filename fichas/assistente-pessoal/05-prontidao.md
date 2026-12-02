@@ -20,7 +20,7 @@ categorias:
   crescimento:
     motivo: "Não há plano de crescimento: atende uma pessoa."
   dependencias:
-    motivo: "O OpenBot ainda não foi escolhido em definitivo (ADR-002)."
+    motivo: "OpenBot da nightly-labs escolhido (ADR-002); a conexão MCP é provada na fase 2."
   lancamento:
     motivo: "Etapa de desenho; o plano por fases está em 10-execucao.md."
 ---

@@ -25,7 +25,7 @@ escrevem na caixa de entrada.
 
 | Contêiner | O que é | Onde roda | Dono do estado |
 |---|---|---|---|
-| Painel | OpenBot, com um bot por assistente | máquina da pessoa, loopback | conversas e espaços de trabalho dos bots |
+| Painel | OpenBot da nightly-labs, com um bot por assistente | máquina da pessoa, loopback | conversas e espaços de trabalho dos bots |
 | Servidor MCP do cérebro | `mcp_servers/` novo, sobre `core/retriever.py`, `core/broker.py`, `core/policy/` | máquina da pessoa | nenhum; lê e escreve no vault |
 | Vault privado | Markdown em `BRAIN_VAULT_DIR` | diretório ou repositório privado | notas, vagas, histórias, voz, decisões |
 | Perfil privado | `BRAIN_PROFILES_DIR/<nome>/profile.yaml` | diretório privado | vocabulário, cadeia de provedores, orçamento |
@@ -35,8 +35,8 @@ escrevem na caixa de entrada.
 
 ## Estratégia
 
-- **Duas barreiras.** O OpenBot decide o que cada bot pode tentar (permitir, pedir aprovação, negar,
-  fronteiras); a política central do núcleo decide de novo cada chamada que chega ao cérebro. Uma falha
+- **Duas barreiras.** No OpenBot, consentimento MCP em "Ask first" e agentes em "Workspace-only"
+  (ADR-002); a política central do núcleo decide de novo cada chamada que chega ao cérebro. Uma falha
   numa barreira não abre a outra.
 - **O vault continua a fonte** (ADR-001 do second-brain-open). Conversas do painel não são memória: o que
   importa vira proposta e, aprovado, vira nota.
@@ -54,4 +54,5 @@ escrevem na caixa de entrada.
 | Painel exposto na rede | controle remoto dos bots | loopback, autenticação ligada, auditoria do OpenBot exportada |
 | Dado de terceiros na memória | problema de privacidade | coletor só de mensagens próprias, teste com amostra fictícia |
 | Custo de modelo | gasto sem controle | orçamento do perfil e recusa explícita quando estoura |
-| Licença do OpenBot escolhido | uso comercial barrado | a instância é pessoal; a escolha fica registrada no ADR-002 |
+| Licença não comercial do OpenBot | uso comercial barrado | a instância é só pessoal (ADR-002) |
+| Padrão sem aprovação do OpenBot | bot age sem pedir | "Ask first" e "Workspace-only" fixados; servidor MCP sem ferramenta de efeito externo |

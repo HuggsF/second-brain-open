@@ -1,9 +1,9 @@
 ---
 id: ADR-002
-status: proposto
+status: aceito
 data: 2026-12-02
 ---
-# OpenBot como painel e casa dos assistentes; o cérebro servido por MCP
+# OpenBot da nightly-labs como painel; o cérebro servido por MCP
 
 ## Contexto
 
@@ -33,14 +33,21 @@ compatível com a API da OpenAI.
 
 ## Decisão
 
-Opção 1, condicionada à confirmação da pessoa de que este é o OpenBot que ela quer (há dois projetos com o
-mesmo nome). O OpenBot roda em loopback com autenticação; os bots usam só as ferramentas do servidor MCP do
-cérebro; nenhuma skill de registro público é instalada.
+Opção 2, escolhida pela pessoa em 2026-12-02: o OpenBot da nightly-labs, com três condições.
+
+1. O consentimento de ferramenta MCP fica em "Ask first", e os agentes em "Workspace-only". A execução
+   com `danger-full-access` e `approvalPolicy: never` não é usada.
+2. Os bots usam só as ferramentas do servidor MCP do cérebro; nenhuma skill de terceiros é instalada sem
+   leitura do código.
+3. A fase 2 começa provando que o servidor MCP do cérebro conecta no OpenBot. Se não conectar, este ADR é
+   substituído antes de qualquer bot ser configurado, e a opção 1 volta a ser avaliada.
 
 ## Consequências
 
 - O cérebro não importa nada do painel. Trocar de painel é trocar o cliente MCP.
-- Há duas barreiras: as permissões do OpenBot e a política central do núcleo.
-- A auditoria do OpenBot e o rastreio do núcleo são registros separados; a conciliação dos dois fica para
-  uma auditoria da fase 2.
-- Se a escolha for a opção 2, este ADR é substituído antes da fase 2.
+- Como o painel não pede aprovação por ação por padrão, a política central do núcleo é a barreira que
+  vale para tudo que toca o vault; as condições 1 e 2 são a segunda barreira.
+- Os bots usam as assinaturas que a pessoa já tem; o orçamento do perfil só cobre o que passar pela cadeia
+  de provedores do núcleo.
+- O app de iPhone e o modo servidor reabrem a decisão de onde o painel roda (ficha.md).
+- A licença não comercial vale enquanto o uso for só pessoal.
