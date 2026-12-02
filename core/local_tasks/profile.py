@@ -12,7 +12,7 @@ from config import settings
 from core.budget import BudgetConfig
 from core.local_tasks.providers import ProviderSpec, parse_providers
 
-PROFILES_DIR = settings.base_dir / "profiles"
+PROFILES_DIR = settings.profiles_dir
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 
 
@@ -55,7 +55,8 @@ def _paid_reference(name: str, raw) -> dict:
     return ref
 
 
-def load_profile(name: str | None = None, root: Path = PROFILES_DIR) -> Profile:
+def load_profile(name: str | None = None, root: Path | None = None) -> Profile:
+    root = PROFILES_DIR if root is None else root
     name = name if name is not None else os.environ.get("BRAIN_PROFILE") or settings.default_profile
     if not isinstance(name, str) or not _NAME_RE.match(name):
         raise ProfileNotFound(name)

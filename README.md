@@ -57,7 +57,7 @@ export BRAIN_VAULT_DIR=/caminho/do/seu/vault      # o repositório não traz um
 .venv/Scripts/python cli.py ask "uma pergunta"     # gera a resposta pela cadeia de provedores do perfil
 ```
 
-`BRAIN_INDEX_PATH` muda o arquivo do índice. Caminho relativo, nas duas variáveis, resolve contra a raiz do
+`BRAIN_INDEX_PATH` muda o arquivo do índice e `BRAIN_PROFILES_DIR` o diretório de perfis (padrão `profiles/`), para manter um perfil privado fora do repositório. Caminho relativo, nessas variáveis, resolve contra a raiz do
 repositório.
 
 ## Demandas

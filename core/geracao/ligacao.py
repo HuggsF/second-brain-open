@@ -13,7 +13,8 @@ from config import settings
 from core.docs_registry import docs_root
 from core.produtos import ler_guia_triagem, ler_produtos
 from core.geracao.gerador import GeradorDeArtefatos
-from core.local_tasks.profile import PROFILES_DIR, ProfileNotFound, _NAME_RE
+from core.local_tasks import profile as _perfil
+from core.local_tasks.profile import ProfileNotFound, _NAME_RE
 from core.local_tasks.router import run_task
 from core.retriever import BrainRetriever
 
@@ -25,7 +26,7 @@ def caminho_produtos(perfil: str | None = None) -> Path:
     nome = perfil or os.environ.get("BRAIN_PROFILE") or settings.default_profile
     if not _NAME_RE.match(nome):
         raise ProfileNotFound(nome)
-    return PROFILES_DIR / nome / "produtos.yaml"
+    return _perfil.PROFILES_DIR / nome / "produtos.yaml"
 
 
 def _cliente_ia(template: str, texto: str, trace_id: str | None = None) -> dict:

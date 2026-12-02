@@ -20,6 +20,8 @@ class Settings(BaseModel):
     domain_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_VAULT_DIR", BASE_DIR / "vault") / "domain")
     daily_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_VAULT_DIR", BASE_DIR / "vault") / "daily")
     fichas_dir: Path = BASE_DIR / "fichas"
+    # Perfis: `profiles/` do repositório por padrão; BRAIN_PROFILES_DIR aponta um diretório privado (ADR-008).
+    profiles_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_PROFILES_DIR", BASE_DIR / "profiles"))
 
     # Índice de busca: um arquivo SQLite derivado do vault, reconstruível, nunca commitado.
     index_path: Path = Field(default_factory=lambda: _caminho("BRAIN_INDEX_PATH", BASE_DIR / ".runtime" / "indice-busca.db"))

@@ -1,6 +1,6 @@
 ---
 id: ADR-008
-status: proposto
+status: aceito
 data: 2026-12-02
 ---
 # Perfis podem morar fora do repositório
