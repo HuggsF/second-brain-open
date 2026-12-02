@@ -10,8 +10,9 @@ aplica: sim
 ```mermaid
 flowchart LR
   pessoa[Pessoa dona] -->|conversa, aprova| painel[Painel HuggsOS]
-  painel -->|AG-UI| agentes[Agentes: Claude Agent SDK]
-  agentes -->|MCP| cerebro
+  pessoa -->|conversa| openbot[OpenBot: assinaturas]
+  openbot -->|MCP| cerebro
+  painel -->|webhook| openbot
   painel -->|MCP| cerebro[Cérebro: second-brain-open, instância privada]
   coletores[Coletores] -->|propor_nota| cerebro
   whatsapp[Instância local do WhatsApp] --> coletores
@@ -28,7 +29,8 @@ escrevem na caixa de entrada.
 | Contêiner | O que é | Onde roda | Dono do estado |
 |---|---|---|---|
 | Painel | HuggsOS, React a partir do Nexus, com componentes da CopilotKit (ADR-005) | VPS, publicado por Cloudflare Tunnel com Access (ADR-004) |
-| Agentes | um endpoint AG-UI por assistente, com o Claude Agent SDK | VPS, loopback | conversas e espaços de trabalho dos bots |
+| Conversa | OpenBot da nightly-labs, usuário de serviço `openbot`, com o MCP do cérebro | VPS |
+| Agentes por API | AG-UI só onde o painel precisar de conversa embutida, pela cadeia do perfil | VPS, loopback | conversas e espaços de trabalho dos bots |
 | Servidor MCP do cérebro | `mcp_servers/` novo, sobre `core/retriever.py`, `core/broker.py`, `core/policy/` | VPS, loopback; de fora só com token de serviço do Access | nenhum; lê e escreve no vault |
 | Vault privado | Markdown em `BRAIN_VAULT_DIR` | repositório git privado, clonado na VPS | notas, vagas, histórias, voz, decisões |
 | Perfil privado | `BRAIN_PROFILES_DIR/<nome>/profile.yaml` | diretório privado | vocabulário, cadeia de provedores, orçamento |

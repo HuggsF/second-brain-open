@@ -3,7 +3,7 @@ id: ADR-005
 status: aceito
 data: 2026-12-02
 ---
-# Painel próprio (HuggsOS) falando com os agentes por AG-UI
+# Um cérebro, duas telas: OpenBot para conversa, HuggsOS como painel próprio
 
 ## Contexto
 
@@ -27,17 +27,25 @@ Agent SDK, e a CopilotKit oferece componentes React feitos para ele.
 
 ## Decisão
 
-Opção 1, escolhida pela pessoa em 2026-12-02. Substitui o ADR-002.
+Opção 1, escolhida pela pessoa em 2026-12-02 e ajustada no mesmo dia para "um cérebro, duas telas".
+Substitui o ADR-002.
 
-- O painel nasce do Nexus (`nexus/`, React + Vite) e usa componentes da CopilotKit onde couber.
-- Cada assistente (Diário, Vagas, Growth, Comunicação) é um endpoint AG-UI no backend, em loopback.
-- As ferramentas dos agentes são as do servidor MCP do cérebro, passando pelo broker e pela política.
-- O painel sai pelo Cloudflare Tunnel em `os.huggs.tech`, com login do Cloudflare Access (ADR-004).
+- **OpenBot da nightly-labs = conversa.** Roda na VPS com o usuário de serviço `openbot`, usando as
+  assinaturas da pessoa, com os apps de desktop e iPhone. Os agentes dele (CLIs como a do Claude Code)
+  recebem o servidor MCP do cérebro na configuração do usuário `openbot`, e toda chamada passa pela
+  política central. Ele não tem API documentada para outra interface, então não fica "por baixo" do
+  painel.
+- **HuggsOS = painel próprio.** React a partir do Nexus, em `os.huggs.tech` com Cloudflare Access
+  (ADR-004). Mostra o estado guardado no vault (vagas, propostas, histórias, posts, custos, diário) e
+  dispara rotinas do OpenBot por webhook; as respostas voltam pelo vault.
+- **Agente por API só onde o painel precisar de conversa embutida**, por AG-UI, usando a cadeia de
+  provedores do perfil privado (OpenRouter, com `zdr: true` e `data_collection: deny`) e o orçamento dele.
 
 ## Consequências
 
-- O OpenBot da nightly-labs não é instalado na VPS.
-- O Claude Agent SDK é cobrado por uso da API, não pelas assinaturas da pessoa: o orçamento do perfil
-  privado passa a valer também para os agentes.
-- O app de iPhone do OpenBot sai do plano; o celular usa o próprio painel pelo navegador.
-- A fase 2 passa a ser "painel HuggsOS com o assistente Diário por AG-UI".
+- A fase 2 começa provando que um agente do OpenBot lê o vault pelo servidor MCP do cérebro. Se não
+  conectar, o painel continua, e a conversa passa para agentes por API.
+- O OpenBot volta a ser instalado na VPS, com o usuário de serviço `openbot`, separado do usuário `hugo`.
+- Gasto pago só nos agentes por API, limitado pelo orçamento do perfil; a conversa do OpenBot sai das
+  assinaturas.
+- Webhook do OpenBot só funciona com o servidor ligado, e é de mão única.

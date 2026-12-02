@@ -40,9 +40,9 @@ Uma pessoa só: a dona da instância. Não é produto para terceiros nem ferrame
 
 ## Decisões em aberto
 
-1. **Painel.** Resolvida em 2026-12-02: painel próprio (HuggsOS) com agentes por AG-UI (ADR-005, que
-   substitui o ADR-002).
+1. **Painel.** Resolvida em 2026-12-02: um cérebro, duas telas. OpenBot para conversa e HuggsOS como
+   painel próprio (ADR-005, que substitui o ADR-002).
 2. **Nome do painel.** Resolvida em 2026-12-02: HuggsOS.
 3. **Onde roda.** Resolvida em 2026-12-02: VPS KVM 2 da Hostinger atrás de Cloudflare Tunnel e Access
    (ADR-004). Em aberto: trocar o data center de Boston para São Paulo.
-4. **Canal no celular.** O próprio painel, pelo navegador, em `os.huggs.tech` com o login do Access.
+4. **Canal no celular.** App de iPhone do OpenBot para conversa; o HuggsOS pelo navegador.
