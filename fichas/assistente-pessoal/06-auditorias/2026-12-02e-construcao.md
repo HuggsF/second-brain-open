@@ -4,7 +4,7 @@ data: 2026-12-02
 veredito: ambar
 criterio: "Fase 2, segunda metade: aba Projetos do HuggsOS com fichas e quadro de demandas por fase, lendo fichas e banco fora do repositório"
 evidencia: backend/painel_api.py
-pendencia: "Publicar na VPS com scripts/atualizar-painel.sh (exige sudo do mantenedor), carregar as demandas reais e conferir que o usuário openbot não alcança o socket do painel"
+pendencia: "Triar e aprovar uma demanda real (decisão do mantenedor) e movê-la de fase pela aba Projetos na VPS"
 prazo: 2026-12-09
 dono: mantenedor
 ---
@@ -21,6 +21,12 @@ uma demanda sem triagem e a tela mostrou "triagem aprovada" como o que falta; co
 `cli.py`, o botão moveu a demanda para spike e o histórico registrou o ator `painel:hugo`. No celular, as
 colunas rolam na horizontal. Suíte Python inteira, testes de front e build passaram.
 
-Na VPS, a unit `huggsos-painel.service` ainda não existia e o servidor não tem Node: o script instala a
-unit, aceita o front já compilado e põe as duas variáveis também no `cerebro-mcp`. O veredito fica âmbar
-até a publicação e as verificações do socket rodarem lá.
+Na VPS, `scripts/atualizar-painel.sh` instalou a unit `huggsos-painel` (que não existia), usou o front
+compilado fora (o servidor não tem Node) e pôs as duas variáveis também no `cerebro-mcp`. Resultado: os dois
+serviços `active`, `/api/projetos` e `/api/demandas` com 200 e JSON válido como `cerebro`, e o usuário
+`openbot` recusado no socket, que fica em `/run/huggsos` com modo 0750. Quatro demandas reais entraram em
+`intake` com `--projeto assistente-pessoal`, e a aba mostrou o quadro com elas pelo túnel SSH, sem porta
+aberta na VPS.
+
+O veredito fica âmbar porque nenhuma demanda real mudou de fase pela tela: sair de `intake` exige a triagem
+aprovada, e aprovar a triagem e escolher a trilha é decisão do mantenedor.
