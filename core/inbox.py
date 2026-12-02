@@ -13,7 +13,7 @@ from typing import Dict, List, Optional
 
 import yaml
 
-__all__ = ["PropostaRecusada", "MAX_CORPO", "MAX_TRECHO", "propor", "listar"]
+__all__ = ["PropostaRecusada", "MAX_CORPO", "MAX_TRECHO", "DESTINOS", "propor", "listar", "aprovar", "recusar"]
 
 PASTA = "inbox"
 RECUSADAS = "_recusadas"
@@ -21,6 +21,8 @@ MAX_TITULO = 120
 MAX_CORPO = 20_000
 MAX_TRECHO = 2_000
 _ORIGEM_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+# Pastas do vault para onde uma proposta aprovada pode ir.
+DESTINOS = ("notas", "decisoes", "daily", "vagas", "historias", "posts")
 
 
 class PropostaRecusada(ValueError):
@@ -123,3 +125,54 @@ def listar(vault: Path, origem: Optional[str] = None) -> List[Dict[str, str]]:
         })
     itens.sort(key=lambda i: (i["coletado_em"], i["caminho"]), reverse=True)
     return itens
+
+
+def _pendente(vault: Path, caminho: str) -> Path:
+    """Arquivo de uma proposta pendente dentro de inbox/, ou PropostaRecusada."""
+    from core.vault_docs import DocError, resolve_relative
+    if not isinstance(caminho, str) or not caminho.replace("\\", "/").startswith(f"{PASTA}/"):
+        raise PropostaRecusada("não é uma proposta")
+    try:
+        arquivo = resolve_relative(Path(vault), caminho)
+    except DocError:
+        raise PropostaRecusada("caminho inválido") from None
+    if arquivo is None:
+        raise PropostaRecusada("proposta não encontrada")
+    relativo = arquivo.relative_to(Path(vault))
+    if RECUSADAS in relativo.parts or _ler_frente(arquivo).get("status") != "proposta":
+        raise PropostaRecusada("proposta não está pendente")
+    return arquivo
+
+
+def _mover(origem: Path, pasta: Path, campos: Dict) -> Path:
+    """Reescreve o frontmatter com `campos` e cria o arquivo em `pasta` sem sobrescrever nada."""
+    texto = origem.read_text(encoding="utf-8")
+    _, bloco, corpo = texto.split("---", 2)
+    dados = yaml.safe_load(bloco) or {}
+    dados.update(campos)
+    novo = "---\n" + yaml.safe_dump(dados, allow_unicode=True, sort_keys=False) + "---" + corpo
+    pasta.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 1000):
+        destino = pasta / (origem.name if n == 1 else f"{origem.stem}-{n}{origem.suffix}")
+        try:
+            with destino.open("x", encoding="utf-8", newline="\n") as arquivo:
+                arquivo.write(novo)
+        except FileExistsError:
+            continue
+        origem.unlink()
+        return destino
+    raise PropostaRecusada("nomes demais iguais no destino")
+
+
+def aprovar(vault: Path, caminho: str, destino: str) -> Path:
+    """Move a proposta para `destino` (uma de DESTINOS) com status 'ativo'."""
+    if destino not in DESTINOS:
+        raise PropostaRecusada("destino inválido")
+    arquivo = _pendente(vault, caminho)
+    return _mover(arquivo, Path(vault) / destino, {"type": destino, "status": "ativo"})
+
+
+def recusar(vault: Path, caminho: str) -> Path:
+    """Move a proposta para inbox/_recusadas com status 'recusada'. Nada é apagado."""
+    arquivo = _pendente(vault, caminho)
+    return _mover(arquivo, Path(vault) / PASTA / RECUSADAS, {"status": "recusada"})

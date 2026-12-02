@@ -4,6 +4,9 @@ python-dotenv>=1.0.0
 rich>=13.7.0
 click>=8.1.7
 fastmcp==4.0.11
+# Painel HuggsOS (backend/painel_api.py); já vêm com o fastmcp, mas são usados direto
+starlette>=0.40
+uvicorn>=0.30
 watchdog>=4.0.0
 
 paramiko>=3.0,<5

@@ -106,3 +106,59 @@ class TestListar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAprovarRecusar(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.vault = Path(self._tmp.name)
+        self.proposta = inbox.propor(self.vault, "openbot", "Ideia boa", "Texto.", agora=AGORA)
+        self.rel = self.proposta.relative_to(self.vault).as_posix()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_aprovar_move_para_o_destino_com_status_ativo(self):
+        destino = inbox.aprovar(self.vault, self.rel, "decisoes")
+        self.assertEqual(destino, self.vault / "decisoes" / "2026-12-02-ideia-boa.md")
+        self.assertFalse(self.proposta.exists())
+        dados = _frontmatter(destino)
+        self.assertEqual(dados["status"], "ativo")
+        self.assertEqual(dados["type"], "decisoes")
+        self.assertEqual(dados["origem"], "openbot")
+        self.assertEqual(inbox.listar(self.vault), [])
+
+    def test_aprovar_nao_sobrescreve_nota_existente(self):
+        (self.vault / "decisoes").mkdir()
+        existente = self.vault / "decisoes" / "2026-12-02-ideia-boa.md"
+        existente.write_text("original", encoding="utf-8")
+        destino = inbox.aprovar(self.vault, self.rel, "decisoes")
+        self.assertEqual(destino.name, "2026-12-02-ideia-boa-2.md")
+        self.assertEqual(existente.read_text(encoding="utf-8"), "original")
+
+    def test_destino_fora_da_lista_e_recusado(self):
+        for destino in ("inbox", "../fora", "", "_recusadas", "Decisoes"):
+            with self.assertRaises(inbox.PropostaRecusada, msg=destino):
+                inbox.aprovar(self.vault, self.rel, destino)
+        self.assertTrue(self.proposta.exists())
+
+    def test_recusar_move_para_recusadas_com_status_recusada(self):
+        destino = inbox.recusar(self.vault, self.rel)
+        self.assertEqual(destino.parent, self.vault / "inbox" / "_recusadas")
+        self.assertFalse(self.proposta.exists())
+        self.assertEqual(_frontmatter(destino)["status"], "recusada")
+        self.assertEqual(inbox.listar(self.vault), [])
+
+    def test_caminho_que_nao_e_proposta_pendente_e_recusado(self):
+        (self.vault / "daily").mkdir()
+        (self.vault / "daily" / "a.md").write_text("---\nstatus: ativo\n---\n# A\n", encoding="utf-8")
+        for caminho in ("daily/a.md", "../x.md", "inbox/openbot/nao-existe.md", "/etc/passwd"):
+            with self.assertRaises(inbox.PropostaRecusada, msg=caminho):
+                inbox.aprovar(self.vault, caminho, "notas")
+            with self.assertRaises(inbox.PropostaRecusada, msg=caminho):
+                inbox.recusar(self.vault, caminho)
+
+    def test_proposta_ja_recusada_nao_pode_ser_aprovada(self):
+        recusada = inbox.recusar(self.vault, self.rel).relative_to(self.vault).as_posix()
+        with self.assertRaises(inbox.PropostaRecusada):
+            inbox.aprovar(self.vault, recusada, "notas")
