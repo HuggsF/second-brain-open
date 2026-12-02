@@ -95,9 +95,47 @@ ReadWritePaths=$BASE
 [Install]
 WantedBy=multi-user.target
 EOF
+# despachante (ADR-006 da ficha): só com o arquivo de variáveis que o mantenedor cria na VPS
+# (HUGGSOS_LINK_BASE, HUGGSOS_WHATSAPP_MANTENEDOR, EVOLUTION_URL, EVOLUTION_INSTANCIA, EVOLUTION_CHAVE_ARQUIVO)
+DESPACHANTE_ENV=$RUNTIME/despachante.env
+if [ -f "$DESPACHANTE_ENV" ]; then
+  cat > /etc/systemd/system/huggsos-despachante.service <<EOF
+[Unit]
+Description=HuggsOS - despachante (pede confirmações pelo WhatsApp)
+After=network.target huggsos-painel.service
+
+[Service]
+User=$DONO
+Group=$DONO
+WorkingDirectory=$APP
+Environment=BRAIN_PROFILES_DIR=$BASE/perfis
+Environment=BRAIN_PROFILE=pessoal
+Environment=BRAIN_FICHAS_DIR=$FICHAS
+Environment=BRAIN_DEMANDS_DB=$BANCO
+EnvironmentFile=$DESPACHANTE_ENV
+UMask=0007
+ExecStart=$VENV/bin/python $APP/cli.py despachante
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$BASE
+
+[Install]
+WantedBy=multi-user.target
+EOF
+fi
 systemctl daemon-reload
 systemctl enable --quiet huggsos-painel
 systemctl restart cerebro-mcp huggsos-painel
+if [ -f "$DESPACHANTE_ENV" ]; then
+  systemctl enable --quiet huggsos-despachante
+  systemctl restart huggsos-despachante
+else
+  echo "despachante não instalado: falta $DESPACHANTE_ENV"
+fi
 for _ in $(seq 1 30); do [ -S "$SOQUETE" ] && break; sleep 0.5; done
 
 echo "== 5. verificações"
@@ -126,6 +164,14 @@ if sudo -u openbot curl -s -o /dev/null --unix-socket "$SOQUETE" http://x/api/pr
   echo "openbot ALCANÇOU o painel: isso não pode acontecer"; falhou=1
 else
   echo "openbot não alcança o painel (permissão negada no socket): ok"
+fi
+if [ -f "$DESPACHANTE_ENV" ]; then
+  printf '%-16s %s\n' huggsos-despachante "$(systemctl is-active huggsos-despachante || true)"
+  [ "$(systemctl is-active huggsos-despachante || true)" = active ] || falhou=1
+fi
+# nada da Evolution (nem nada mais) pode escutar fora da máquina
+if ss -ltnH | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):8080$'; then
+  echo "porta 8080 aberta para fora: isso não pode acontecer"; falhou=1
 fi
 ls -ld /run/huggsos "$SOQUETE"
 exit $falhou
