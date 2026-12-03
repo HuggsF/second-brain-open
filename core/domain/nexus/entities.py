@@ -108,6 +108,8 @@ TOOL_REGISTRY: Dict[str, List[str]] = {
         "get_adr",
         "propose_note",
         "list_proposals",
+        "abrir_demanda",
+        "estado_demanda",
     ],
     "reviewer": [
         "search_knowledge_base",
@@ -156,6 +158,8 @@ AUTO_TOOLS: FrozenSet[str] = frozenset({
     "read_vault_file",
     "propose_note",
     "list_proposals",
+    "abrir_demanda",
+    "estado_demanda",
 })
 
 # ── Mission domain constants ───────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 """Servidor MCP do cérebro: busca, leitura e propostas no vault, sempre pelo broker.
 
 Ferramentas para agentes de fora (o OpenBot, o painel): leem o vault e propõem notas na caixa de
-entrada. Nada aqui envia mensagem, publica ou chama serviço externo. A identidade é fixa e a política
+entrada; abrem demanda em intake e consultam o estado dela. Nada aqui envia mensagem, publica ou chama serviço externo. A identidade é fixa e a política
 central (core.policy) decide cada chamada; o rastro fica no trace-log.
 """
 import os
@@ -20,7 +20,7 @@ IDENTIDADE = "agent:writer"
 
 mcp = FastMCP("Cérebro")
 # O texto das propostas é conteúdo pessoal: o rastro guarda só o tamanho.
-mcp.add_middleware(TraceMiddleware("Cérebro", content_args=frozenset({"corpo", "trecho"})))
+mcp.add_middleware(TraceMiddleware("Cérebro", content_args=frozenset({"corpo", "trecho", "descricao"})))
 
 
 async def _chamar(ferramenta: str, args: Dict[str, Any], task_id: Optional[str]) -> Dict[str, Any]:
@@ -70,6 +70,25 @@ async def listar_propostas(origem: Optional[str] = None, task_id: Optional[str] 
     """
     args: Dict[str, Any] = {} if origem is None else {"origem": origem}
     return await _chamar("list_proposals", args, task_id)
+
+
+@mcp.tool()
+async def abrir_demanda(titulo: str, descricao: str = "", task_id: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Abre uma demanda nova em intake (origem openbot) para a esteira triar. Não executa nada.
+    titulo: de 1 a 120 caracteres. descricao: até 4 000 caracteres. No máximo 5 por dia.
+    task_id: optional label that groups this call with others of the same task
+    """
+    return await _chamar("abrir_demanda", {"titulo": titulo, "descricao": descricao}, task_id)
+
+
+@mcp.tool()
+async def estado_demanda(id: str, task_id: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Estado de uma demanda (ex.: 'DEM-001'): fase, trilha, artefatos, última decisão da política e bloqueio.
+    task_id: optional label that groups this call with others of the same task
+    """
+    return await _chamar("estado_demanda", {"id": id}, task_id)
 
 
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})

@@ -1,5 +1,9 @@
 """Implementações das ferramentas do corretor (sem política: quem decide é core.policy)."""
 import asyncio
+import json
+import re
+import sqlite3
+from datetime import datetime, timezone
 from typing import Any, Callable, Dict
 
 from config import settings
@@ -136,6 +140,76 @@ async def list_proposals(origem: str = None) -> dict:
     return {"tool": "list_proposals", "ok": True, "total": len(itens), "propostas": itens}
 
 
+MAX_TITULO = 120
+MAX_DESCRICAO = 4000
+MAX_DEMANDAS_DIA = 5
+ORIGEM_OPENBOT = "openbot"
+_ID_DEMANDA = re.compile(r"DEM-\d{3,}")
+
+
+async def abrir_demanda(titulo: str, descricao: str = "") -> dict:
+    """Abre uma demanda em intake vinda do OpenBot; no máximo MAX_DEMANDAS_DIA por dia (horário de Brasília)."""
+    from core.briefing import BRASILIA
+    from core.demand_lifecycle import DemandLifecycleService
+    from core.eventos import registrar_em
+    from core.nucleo import banco
+    titulo, descricao = (titulo or "").strip(), (descricao or "").strip()
+    if not 1 <= len(titulo) <= MAX_TITULO:
+        return {"tool": "abrir_demanda", "ok": False, "erro": f"título deve ter de 1 a {MAX_TITULO} caracteres"}
+    if len(descricao) > MAX_DESCRICAO:
+        return {"tool": "abrir_demanda", "ok": False, "erro": f"descrição passa de {MAX_DESCRICAO} caracteres"}
+    svc = DemandLifecycleService(settings.demands_db)
+    banco.preparar(settings.demands_db)
+    agora = datetime.now(timezone.utc)
+    hoje = agora.astimezone(BRASILIA).date()
+    c = banco.conectar(settings.demands_db)
+    try:
+        criadas = c.execute("SELECT created_at FROM demands WHERE source = ?", (ORIGEM_OPENBOT,)).fetchall()
+    finally:
+        c.close()
+    # o servidor atende uma chamada por vez entre a contagem e a criação (nada aqui espera com await)
+    if sum(datetime.fromisoformat(q).astimezone(BRASILIA).date() == hoje for (q,) in criadas) >= MAX_DEMANDAS_DIA:
+        return {"tool": "abrir_demanda", "ok": False,
+                "erro": f"limite de {MAX_DEMANDAS_DIA} por dia vindas do OpenBot atingido; tente amanhã"}
+    d = svc.create_demand(titulo, descricao, source=ORIGEM_OPENBOT)
+    c = banco.conectar(settings.demands_db)
+    try:
+        with c:
+            registrar_em(c, d.id, "openbot.abriu", ORIGEM_OPENBOT, {"origem": ORIGEM_OPENBOT}, agora=agora)
+    finally:
+        c.close()
+    return {"tool": "abrir_demanda", "ok": True, "id": d.id, "fase": d.phase.value}
+
+
+async def estado_demanda(id: str) -> dict:
+    """Fase, trilha, artefatos, última decisão da política e bloqueio de uma demanda."""
+    from core.demand_lifecycle import DemandLifecycleService, Phase
+    from core.nucleo import banco
+    id = (id or "").strip().upper() if isinstance(id, str) else ""
+    if not _ID_DEMANDA.fullmatch(id):
+        return {"tool": "estado_demanda", "ok": False, "erro": "id fora do formato DEM-NNN"}
+    d = DemandLifecycleService(settings.demands_db).get_demand(id)
+    if d is None:
+        return {"tool": "estado_demanda", "ok": False, "erro": f"demanda {id} não encontrada"}
+    triagem = (d.artefacts or {}).get("triagem")
+    c = banco.conectar(settings.demands_db)
+    try:
+        linha = c.execute("SELECT aprova, motivos, quando FROM decisoes_politica WHERE demanda = ?"
+                          " ORDER BY id DESC LIMIT 1", (id,)).fetchone()
+    except sqlite3.OperationalError:  # banco sem o núcleo preparado: nenhuma decisão ainda
+        linha = None
+    finally:
+        c.close()
+    bloqueada = d.phase == Phase.BLOCKED
+    return {"tool": "estado_demanda", "ok": True, "id": d.id, "titulo": d.title, "fase": d.phase.value,
+            "trilha": triagem.get("trilha") if isinstance(triagem, dict) else None,
+            "artefatos": sorted(d.artefacts or {}),
+            "ultima_decisao": {"aprova": bool(linha[0]), "motivos": json.loads(linha[1]), "quando": linha[2]}
+            if linha else None,
+            "bloqueada": bloqueada,
+            "motivo_bloqueio": (d.blocked_metadata or {}).get("waiting_on") if bloqueada else None}
+
+
 async def get_rule_evidence(rule_id: str) -> dict:
     """Estado de uma regra e seus playbooks (últimas execuções)."""
     defs = evidence.load_definitions()
@@ -174,6 +248,7 @@ async def run_safe_command(command: str) -> dict:
 # Argumentos que carregam conteúdo da pessoa: o rastro do broker guarda só o tamanho deles.
 CONTENT_ARGS: Dict[str, frozenset] = {
     "propose_note": frozenset({"corpo", "trecho"}),
+    "abrir_demanda": frozenset({"descricao"}),
 }
 
 IMPLEMENTATIONS: Dict[str, Callable[..., Any]] = {
@@ -186,5 +261,7 @@ IMPLEMENTATIONS: Dict[str, Callable[..., Any]] = {
     "read_vault_file": read_vault_file,
     "propose_note": propose_note,
     "list_proposals": list_proposals,
+    "abrir_demanda": abrir_demanda,
+    "estado_demanda": estado_demanda,
     "run_safe_command": run_safe_command,
 }

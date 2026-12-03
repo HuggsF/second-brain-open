@@ -21,7 +21,9 @@ TOOL_CLASSES: Dict[str, ToolClass] = {
     "get_system_architecture": ToolClass.READ,
     "read_vault_file": ToolClass.READ,
     "list_proposals": ToolClass.READ,
+    "estado_demanda": ToolClass.READ,
     "propose_note": ToolClass.WRITE_LOCAL,
+    "abrir_demanda": ToolClass.WRITE_LOCAL,  # só o banco local de demandas, em intake
     "record_test_execution": ToolClass.WRITE_LOCAL,
     "run_safe_command": ToolClass.PROD_READ,
 }

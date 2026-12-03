@@ -2,6 +2,7 @@
 import asyncio
 import gc
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +29,7 @@ class CerebroMcpTests(unittest.TestCase):
         self.trace_log = base / "trace-log.jsonl"
         for target, attr, value in (
             (settings, "vault_dir", self.vault),
+            (settings, "demands_db", base / "demands.db"),
             (events, "EVENTS_LOG", base / "events.jsonl"),
             (tracing, "TRACE_LOG", self.trace_log),
         ):
@@ -51,7 +53,8 @@ class CerebroMcpTests(unittest.TestCase):
         async def run():
             async with Client(self.module.mcp) as client:
                 return {t.name for t in await client.list_tools()}
-        self.assertEqual(asyncio.run(run()), {"buscar", "ler_nota", "propor_nota", "listar_propostas"})
+        self.assertEqual(asyncio.run(run()), {"buscar", "ler_nota", "propor_nota", "listar_propostas",
+                                              "abrir_demanda", "estado_demanda"})
 
     def test_toda_ferramenta_aceita_task_id_opcional(self):
         async def run():
@@ -111,6 +114,84 @@ class CerebroMcpTests(unittest.TestCase):
         resultado = asyncio.run(broker.call(self.module.IDENTIDADE, "run_safe_command", {"command": "uptime"}))
         self.assertTrue(resultado["refused"])
         self.assertEqual(resultado["verdict"], "DENY")
+
+    def test_writer_pode_abrir_e_consultar_demanda(self):
+        from core.policy import ToolClass, TOOL_CLASSES, decide
+        self.assertEqual(TOOL_CLASSES["abrir_demanda"], ToolClass.WRITE_LOCAL)
+        self.assertEqual(TOOL_CLASSES["estado_demanda"], ToolClass.READ)
+        for ferramenta in ("abrir_demanda", "estado_demanda"):
+            self.assertEqual(decide(self.module.IDENTIDADE, ferramenta, {}).decision.value, "APPROVE", ferramenta)
+
+    def test_abrir_demanda_e_consultar(self):
+        from core.demand_lifecycle import DemandLifecycleService
+        aberta = self.call("abrir_demanda", {"titulo": "Painel lento", "descricao": "Demora 10 s."})
+        self.assertEqual(aberta["verdict"], "APPROVE")
+        self.assertTrue(aberta["ok"])
+        d = DemandLifecycleService(settings.demands_db).get_demand(aberta["id"])
+        self.assertEqual((d.source, d.phase.value, d.title), ("openbot", "intake", "Painel lento"))
+        estado = self.call("estado_demanda", {"id": aberta["id"].lower()})
+        self.assertEqual(estado["verdict"], "APPROVE")
+        self.assertEqual({k: estado[k] for k in ("ok", "id", "titulo", "fase", "trilha", "artefatos", "ultima_decisao",
+                                                 "bloqueada", "motivo_bloqueio")},
+                         {"ok": True, "id": aberta["id"], "titulo": "Painel lento", "fase": "intake", "trilha": None,
+                          "artefatos": [], "ultima_decisao": None, "bloqueada": False, "motivo_bloqueio": None})
+
+    def test_estado_traz_trilha_decisao_e_bloqueio(self):
+        from core.demand_lifecycle import DemandLifecycleService
+        from core.nucleo import banco
+        svc = DemandLifecycleService(settings.demands_db)
+        banco.preparar(settings.demands_db)
+        d = svc.create_demand("X", "y", source="manual")
+        svc.update_artefact(d.id, "triagem", {"trilha": "leve"})
+        c = banco.conectar(settings.demands_db)
+        with c:
+            c.execute("INSERT INTO decisoes_politica (demanda, quando, aprova, motivos) VALUES (?, ?, 0, ?)",
+                      (d.id, "2026-12-03T12:00:00+00:00", json.dumps(["T3 = sim (integração ou automação)"])))
+        c.close()
+        estado = self.call("estado_demanda", {"id": d.id})
+        self.assertEqual((estado["trilha"], estado["artefatos"]), ("leve", ["triagem"]))
+        self.assertEqual(estado["ultima_decisao"], {"aprova": False, "motivos": ["T3 = sim (integração ou automação)"],
+                                                    "quando": "2026-12-03T12:00:00+00:00"})
+        self.assertFalse(estado["bloqueada"])
+        c = banco.conectar(settings.demands_db)
+        with c:
+            c.execute("UPDATE demands SET phase = 'blocked', blocked_metadata = ? WHERE id = ?",
+                      (json.dumps({"waiting_on": "acesso ao SAP"}), d.id))
+        c.close()
+        estado = self.call("estado_demanda", {"id": d.id})
+        self.assertEqual((estado["fase"], estado["bloqueada"], estado["motivo_bloqueio"]),
+                         ("blocked", True, "acesso ao SAP"))
+
+    def test_abrir_demanda_recusa_titulo_e_descricao_fora_do_limite(self):
+        for args in ({"titulo": "  ", "descricao": ""}, {"titulo": "x" * 121, "descricao": ""},
+                     {"titulo": "ok", "descricao": "x" * 4001}):
+            resultado = self.call("abrir_demanda", args)
+            self.assertFalse(resultado["ok"], args)
+            self.assertIn("erro", resultado)
+        from core.demand_lifecycle import DemandLifecycleService
+        self.assertEqual(DemandLifecycleService(settings.demands_db).list_demands(), [])
+
+    def test_abrir_demanda_recusa_a_sexta_do_dia(self):
+        from core.demand_lifecycle import DemandLifecycleService
+        svc = DemandLifecycleService(settings.demands_db)
+        svc.create_demand("de outra fonte", source="manual")
+        antiga = svc.create_demand("de anteontem", source="openbot")
+        c = sqlite3.connect(settings.demands_db)
+        with c:
+            c.execute("UPDATE demands SET created_at = '2020-01-01T12:00:00+00:00' WHERE id = ?", (antiga.id,))
+        c.close()
+        for i in range(5):
+            self.assertTrue(self.call("abrir_demanda", {"titulo": f"d{i}", "descricao": ""})["ok"])
+        sexta = self.call("abrir_demanda", {"titulo": "d5", "descricao": ""})
+        self.assertFalse(sexta["ok"])
+        self.assertIn("5 por dia", sexta["erro"])
+
+    def test_estado_demanda_recusa_id_fora_do_formato_e_desconhecido(self):
+        for id in ("../x", "DEM-1", "123", "DEM-001; drop"):
+            resultado = self.call("estado_demanda", {"id": id})
+            self.assertFalse(resultado["ok"], id)
+            self.assertEqual(resultado["erro"], "id fora do formato DEM-NNN")
+        self.assertEqual(self.call("estado_demanda", {"id": "DEM-999"})["erro"], "demanda DEM-999 não encontrada")
 
 
 if __name__ == "__main__":
