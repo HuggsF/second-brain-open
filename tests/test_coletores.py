@@ -197,6 +197,11 @@ class CliTests(Base):
         self.assertEqual(r.exit_code, 0, r.output)
         self.assertIn("1 de 2 sugestões úteis (50%)", r.output)
 
+    def test_rodar_com_a_ponte_nao_le_o_telegram(self):
+        r = self._rodar("rodar", "--sem-telegram", env={"HUGGSOS_TELEGRAM_CHAT": "", "HUGGSOS_REPOS": ""})
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertNotIn("telegram", r.output)
+
     def test_rodar_sem_telegram_ainda_coleta_commits_e_sai_1(self):
         r = self._rodar("rodar", env={"HUGGSOS_TELEGRAM_CHAT": "", "HUGGSOS_REPOS": ""})
         self.assertEqual(r.exit_code, 1, r.output)

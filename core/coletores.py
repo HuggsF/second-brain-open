@@ -97,18 +97,20 @@ def _do_mantenedor(msg: dict, chat: str) -> bool:
             and not any(k in msg for k in ("forward_origin", "forward_date", "forward_from", "forward_from_chat")))
 
 
-def coletar_telegram(db_path: Path, agora: datetime, cliente: Optional[httpx.Client] = None) -> int:
-    """Mensagens de texto que o mantenedor escreveu ao bot. O offset só anda depois de gravar."""
+def coletar_telegram(db_path: Path, agora: datetime, cliente: Optional[httpx.Client] = None, espera: int = 0) -> int:
+    """Mensagens de texto que o mantenedor escreveu ao bot. O offset só anda depois de gravar.
+
+    *espera* > 0 é o long polling da ponte: o Telegram segura o pedido até chegar mensagem ou dar o tempo."""
     chat, token = avisos.credenciais()
     preparar(db_path)
     offset = _posicao(db_path, _OFFSET)
     visto = _posicao(db_path, _VISTO)
     if visto and agora.timestamp() - visto > SEM_UPDATES.total_seconds():
         offset = 0  # depois de uma semana sem updates o Bot API sorteia o próximo id; um offset velho o apagaria
-    cliente = cliente or httpx.Client(timeout=30)
+    cliente = cliente or httpx.Client(timeout=30 + espera)
     try:
         resposta = cliente.get(f"{avisos._API}/bot{token}/getUpdates",
-                               params={"offset": offset, "timeout": 0, "allowed_updates": '["message"]'})
+                               params={"offset": offset, "timeout": espera, "allowed_updates": '["message"]'})
     except httpx.HTTPError as exc:
         raise avisos.AvisoFalhou(f"Telegram fora de alcance ({type(exc).__name__})") from None
     finally:

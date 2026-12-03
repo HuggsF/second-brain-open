@@ -144,7 +144,7 @@ fi
 if [ -f "$DESPACHANTE_ENV" ]; then
   for nome in briefing:"briefing enviar":"*-*-* 07:30:00 America/Sao_Paulo" \
               relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo" \
-              coletor:"coletor rodar":"*-*-* *:15:00"; do
+              coletor:"coletor rodar --sem-telegram":"*-*-* *:15:00"; do
     unidade=${nome%%:*}; resto=${nome#*:}; comando=${resto%%:*}; quando=${resto#*:}
     cat > /etc/systemd/system/huggsos-$unidade.service <<EOF
 [Unit]
@@ -182,6 +182,81 @@ Persistent=true
 WantedBy=timers.target
 EOF
   done
+fi
+# Ponte Telegram -> OpenBot. O relay roda como `openbot` (lê o token da automação do OpenBot, que nunca sai dele) e só
+# atende um socket Unix do grupo do cerebro; a ponte roda como cerebro e lê o Telegram por long polling.
+# O agente do OpenBot vem de $RUNTIME/openbot-agente (nome ou id), ou é o único com Local scripts ligado.
+PONTE=0
+if [ -f "$DESPACHANTE_ENV" ] && id openbot >/dev/null 2>&1; then
+  PONTE=1
+  install -D -m 755 -o root -g root "$APP/scripts/openbot_relay.py" /usr/local/lib/huggsos/openbot_relay.py
+  AGENTE_OPENBOT=""
+  if [ -f "$RUNTIME/openbot-agente" ]; then
+    AGENTE_OPENBOT=$(tr -cd 'A-Za-z0-9 _.-' < "$RUNTIME/openbot-agente" | head -c 80)
+  fi
+  cat > /etc/systemd/system/huggsos-openbot.socket <<EOF
+[Unit]
+Description=HuggsOS - relay da ponte para o OpenBot (socket)
+
+[Socket]
+ListenStream=/run/huggsos-openbot/relay.sock
+Accept=yes
+MaxConnections=2
+SocketUser=openbot
+SocketGroup=$DONO
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target
+EOF
+  cat > /etc/systemd/system/huggsos-openbot@.service <<EOF
+[Unit]
+Description=HuggsOS - relay da ponte para o OpenBot
+
+[Service]
+User=openbot
+Group=openbot
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Environment="HUGGSOS_OPENBOT_AGENTE=$AGENTE_OPENBOT"
+ExecStart=/usr/bin/python3 -I /usr/local/lib/huggsos/openbot_relay.py
+RuntimeMaxSec=360
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+IPAddressDeny=any
+IPAddressAllow=localhost
+EOF
+  cat > /etc/systemd/system/huggsos-ponte.service <<EOF
+[Unit]
+Description=HuggsOS - ponte Telegram para o OpenBot (responde sem pedir ok)
+After=network.target huggsos-despachante.service huggsos-openbot.socket
+
+[Service]
+User=$DONO
+Group=$DONO
+WorkingDirectory=$APP
+Environment=BRAIN_PROFILES_DIR=$BASE/perfis
+Environment=BRAIN_PROFILE=pessoal
+Environment=BRAIN_FICHAS_DIR=$FICHAS
+Environment=BRAIN_DEMANDS_DB=$BANCO
+EnvironmentFile=$DESPACHANTE_ENV
+Environment=PYTHONUNBUFFERED=1
+UMask=0007
+ExecStart=$VENV/bin/python $APP/cli.py ponte
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$RUNTIME
+
+[Install]
+WantedBy=multi-user.target
+EOF
 fi
 # Agente ReAct (Fase 5) com o modelo local do Ollama, que roda só em 127.0.0.1:11434 (contêiner `ollama`).
 # Sem o contêiner não há modelo, então a unit só é instalada quando ele existe.
@@ -229,6 +304,11 @@ if [ "$AGENTE" = 1 ]; then
   systemctl enable --quiet huggsos-agente
   systemctl restart huggsos-agente
 fi
+if [ "$PONTE" = 1 ]; then
+  systemctl enable --quiet --now huggsos-openbot.socket
+  systemctl enable --quiet huggsos-ponte
+  systemctl restart huggsos-ponte
+fi
 if [ -f "$DESPACHANTE_ENV" ]; then
   systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer
 fi
@@ -273,6 +353,12 @@ fi
 if [ -f "$DESPACHANTE_ENV" ]; then
   printf '%-16s %s\n' huggsos-despachante "$(systemctl is-active huggsos-despachante || true)"
   [ "$(systemctl is-active huggsos-despachante || true)" = active ] || falhou=1
+fi
+if [ "$PONTE" = 1 ]; then
+  for s in huggsos-openbot.socket huggsos-ponte; do
+    printf '%-22s %s\n' "$s" "$(systemctl is-active "$s" || true)"
+    [ "$(systemctl is-active "$s" || true)" = active ] || falhou=1
+  done
 fi
 if [ "$AGENTE" = 1 ]; then
   printf '%-16s %s\n' huggsos-agente "$(systemctl is-active huggsos-agente || true)"

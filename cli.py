@@ -1254,13 +1254,38 @@ def agente_rodar(uma_vez, intervalo):
         time.sleep(intervalo)
 
 
+@cli.command("ponte")
+@click.option("--relay", default="/run/huggsos-openbot/relay.sock", show_default=True, help="Socket do relay do OpenBot")
+@click.option("--uma-vez", is_flag=True, help="Uma volta só, sem esperar mensagem nova")
+def ponte_cmd(relay, uma_vez):
+    """O que o mantenedor escreve ao bot vai ao agente do OpenBot, e a resposta volta pelo Telegram, sem pedir ok."""
+    import time
+    from datetime import datetime, timezone
+    from core import coletores, ponte
+    from core.avisos import AvisoFalhou
+    ponte.iniciar(settings.demands_db, datetime.now(timezone.utc))
+    perguntar = ponte.perguntar_ao_relay(relay)
+    while True:
+        try:
+            coletores.coletar_telegram(settings.demands_db, datetime.now(timezone.utc), espera=0 if uma_vez else 25)
+        except AvisoFalhou as exc:
+            click.echo(f"ponte: Telegram ({exc})", err=True)
+            if not uma_vez:
+                time.sleep(10)
+        for id_externo, estado in ponte.processar(settings.demands_db, perguntar, datetime.now(timezone.utc)).items():
+            click.echo(f"ponte: {id_externo} {estado}")
+        if uma_vez:
+            return
+
+
 @cli.group("coletor")
 def coletor_grupo():
     """Coletores (Telegram e commits) e sugestões por recorrência (Fase 7)."""
 
 
 @coletor_grupo.command("rodar")
-def coletor_rodar():
+@click.option("--sem-telegram", is_flag=True, help="A ponte já lê o Telegram: só um consumidor de getUpdates por bot")
+def coletor_rodar(sem_telegram):
     """Coleta as mensagens do mantenedor ao bot e os commits de HUGGSOS_REPOS, e propõe os assuntos recorrentes."""
     from datetime import datetime, timezone
     from core import coletores, recorrencia
@@ -1268,7 +1293,8 @@ def coletor_rodar():
     agora = datetime.now(timezone.utc)
     falhou = False
     try:
-        click.echo(f"telegram: {coletores.coletar_telegram(settings.demands_db, agora)} mensagens novas")
+        if not sem_telegram:
+            click.echo(f"telegram: {coletores.coletar_telegram(settings.demands_db, agora)} mensagens novas")
     except AvisoFalhou as exc:
         click.echo(f"telegram: não coletou ({exc})", err=True)
         falhou = True
