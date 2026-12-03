@@ -5,13 +5,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
-from core.agente.react import Agente, Ferramenta
+from core.agente.react import ESQUEMA, ESQUEMA_LOCAL, Agente, Ferramenta
 from core.nucleo import banco, motor
 from core.nucleo.execucoes import Execucao, Execucoes
 from core.policy.classes import ToolClass
 
 TIPO = "react"
 EFEITO_MENSAGEM = "mensagem.telegram"
+
+
+def esquema_do_perfil(perfil) -> dict:
+    """Esquema da decisão pela cadeia: o cliente manda o mesmo a todos os provedores, então a cadeia não mistura."""
+    tipos = {p.kind for p in perfil.providers}
+    if len(tipos) > 1:
+        raise ValueError("cadeia mista de provedores: o agente precisa de só modelo local ou só nuvem")
+    return ESQUEMA_LOCAL if not tipos or tipos == {"ollama"} else ESQUEMA
 
 
 def ferramentas_padrao(buscar: Callable[[str], list[str]]) -> list[Ferramenta]:

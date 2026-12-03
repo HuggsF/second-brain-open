@@ -146,7 +146,7 @@ def test_modelo_local_usa_argumentos_como_objeto(tmp_path):
 
 
 def test_segundo_envio_na_mesma_execucao_nao_pede_ok_nem_sai(tmp_path):
-    """O modelo local repetia o aviso depois de enviado; o segundo vira observação de erro, sem pedido de ok."""
+    """O modelo local repetia o aviso depois de enviado; pedir o mesmo envio de novo vira a resposta final."""
     cliente = ClienteFalso([_usar("avisar", texto="resumo"), _usar("avisar", texto="resumo de novo")])
     agente = Agente("avise o resumo", _ferramentas([]), cliente, "m")
     db, id, ex = _rodar(tmp_path, agente)
@@ -156,7 +156,30 @@ def test_segundo_envio_na_mesma_execucao_nao_pede_ok_nem_sai(tmp_path):
     historico = ex.checkpoint["historico"]
     assert historico[0]["observacao"]["enviado"] is True
     assert historico[1]["acao"] == "responder"  # pedir o mesmo envio de novo encerra a execução
-    assert resposta(ex.checkpoint) == "Mensagem enviada ao mantenedor."
+    assert resposta(ex.checkpoint) == "Mensagem posta na fila de envio ao mantenedor."
     assert len(cliente.vistos) == 2
     assert [i.dados for i in Outbox(db).listar() if i.efeito == "mensagem.telegram"] == [{"texto": "resumo"}]
     assert [i.efeito for i in Outbox(db).listar()].count("aviso.telegram") == 1
+
+
+
+@pytest.mark.parametrize("obs", [{"enviado": True}, {"enfileirado": "mensagem.telegram"}])  # o segundo é de antes da guarda
+def test_envio_repetido_gravado_no_checkpoint_nao_pede_ok(obs):
+    agente = Agente("x", _ferramentas([]), ClienteFalso([]), "m")
+    cp = {"historico": [{"volta": 0, "acao": "usar", "ferramenta": "avisar", "argumentos": '{"texto": "a"}', "observacao": obs},
+                        {"volta": 1, "acao": "usar", "ferramenta": "avisar", "argumentos": '{"texto": "b"}'}]}
+    passo = agente.proximo(cp)
+    assert not passo.pede_aprovacao
+    resultado = passo.executar(cp)
+    assert "erro" in resultado.checkpoint["historico"][-1]["observacao"] and not resultado.intencoes
+
+
+def test_esquema_pela_cadeia():
+    from types import SimpleNamespace as N
+    from core.agente.react import ESQUEMA, ESQUEMA_LOCAL
+    from core.agente.servico import esquema_do_perfil
+    assert esquema_do_perfil(N(providers=())) is ESQUEMA_LOCAL
+    assert esquema_do_perfil(N(providers=(N(kind="ollama"),))) is ESQUEMA_LOCAL
+    assert esquema_do_perfil(N(providers=(N(kind="openai_compatible"),))) is ESQUEMA
+    with pytest.raises(ValueError):  # o mesmo esquema vai a todos da cadeia: misturar quebra um dos dois
+        esquema_do_perfil(N(providers=(N(kind="openai_compatible"), N(kind="ollama"))))

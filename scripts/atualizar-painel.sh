@@ -206,6 +206,8 @@ Environment=BRAIN_DEMANDS_DB=$BANCO
 Environment=OLLAMA_URL=http://127.0.0.1:11434
 Environment=PYTHONUNBUFFERED=1
 UMask=0007
+# espera o Ollama responder (o contêiner sobe depois do docker.service); sem ele, a unit não sobe
+ExecStartPre=/bin/sh -c 'for i in \$\$(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:11434/api/tags && exit 0; sleep 2; done; exit 1'
 ExecStart=$VENV/bin/python $APP/cli.py agente rodar
 Restart=on-failure
 RestartSec=30
@@ -213,7 +215,10 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=$BASE
+# o processo lê o que o modelo escreve: escreve só no runtime e fala só com a própria máquina
+ReadWritePaths=$RUNTIME
+IPAddressDeny=any
+IPAddressAllow=localhost
 
 [Install]
 WantedBy=multi-user.target

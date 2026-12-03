@@ -79,7 +79,8 @@ class Agente:
     def _ja_enviou(self, nome, historico: list) -> bool:
         ferramenta = self._por_nome.get(nome)
         return bool(ferramenta and ferramenta.efeito) and any(
-            h.get("ferramenta") == nome and isinstance(h.get("observacao"), dict) and h["observacao"].get("enviado")
+            h.get("ferramenta") == nome and isinstance(h.get("observacao"), dict)
+            and (h["observacao"].get("enviado") or "enfileirado" in h["observacao"])  # "enfileirado": checkpoint antigo
             for h in historico)
 
     def _pensar(self, n: int) -> motor.Passo:
@@ -92,7 +93,7 @@ class Agente:
                 raise ValueError("decisão fora do esquema")
             if decisao.get("acao") == "usar" and self._ja_enviou(decisao.get("ferramenta"), historico):
                 # o modelo pequeno repete o envio em vez de responder: o objetivo já foi cumprido
-                decisao = {**decisao, "acao": "responder", "resposta": "Mensagem enviada ao mantenedor."}
+                decisao = {**decisao, "acao": "responder", "resposta": "Mensagem posta na fila de envio ao mantenedor."}
             if isinstance(decisao.get("argumentos"), dict):  # esquema local: o histórico guarda sempre texto
                 decisao["argumentos"] = json.dumps(decisao["argumentos"], ensure_ascii=False)
             custo = self.preco(feito) if self.preco else self.custo_pensar_usd
