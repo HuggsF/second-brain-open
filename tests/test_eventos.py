@@ -1,7 +1,9 @@
 """Registro de eventos da demanda: ordem, posição por consumidor e dados sem conteúdo."""
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from core.eventos import Eventos
 
@@ -11,6 +13,17 @@ class EventosTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.ev = Eventos(Path(tmp.name) / "demands.db")
+
+    def test_cada_chamada_fecha_a_conexao(self):
+        # o despachante chama pendentes a cada 15 s; conexão que fica aberta esgota os arquivos do processo em ~2h
+        abertas, conectar = [], sqlite3.connect
+        with mock.patch("core.eventos.sqlite3.connect", lambda *a, **k: abertas.append(conectar(*a, **k)) or abertas[-1]):
+            self.ev.confirmar_ate("despachante", self.ev.registrar("DEM-001", "fase.mudou", "cli"))
+            self.ev.pendentes("despachante")
+        self.assertEqual(len(abertas), 3)
+        for c in abertas:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                c.execute("SELECT 1")
 
     def test_registrar_e_ler_em_ordem(self):
         a = self.ev.registrar("DEM-001", "artefato.entregue", "cli", {"artefato": "triagem"})

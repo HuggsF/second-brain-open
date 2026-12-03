@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from core.confirmacoes import CodigoInvalido, CodigoVencido, Confirmacoes, VALIDADE
 
@@ -17,6 +18,16 @@ class ConfirmacoesTests(unittest.TestCase):
         self.banco = Path(tmp.name) / "demands.db"
         self.cf = Confirmacoes(self.banco)
         self.codigo = self.cf.pedir("DEM-001", "triagem", 7, "versao-a", AGORA)
+
+    def test_cada_chamada_fecha_a_conexao(self):
+        abertas, conectar = [], sqlite3.connect
+        with mock.patch("core.confirmacoes.sqlite3.connect", lambda *a, **k: abertas.append(conectar(*a, **k)) or abertas[-1]):
+            self.cf.aberto("DEM-001", "triagem", "versao-a", AGORA)
+            self.cf.abrir(self.codigo, AGORA)
+        self.assertGreaterEqual(len(abertas), 2)
+        for c in abertas:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                c.execute("SELECT 1")
 
     def test_pedir_e_abrir(self):
         c = self.cf.abrir(self.codigo, AGORA + timedelta(hours=1))

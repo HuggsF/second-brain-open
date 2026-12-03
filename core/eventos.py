@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 from core.nucleo import banco
 
@@ -51,10 +53,16 @@ class Eventos:
         self._db = Path(db_path)
         banco.preparar(self._db)
 
-    def _conectar(self) -> sqlite3.Connection:
+    @contextmanager
+    def _conectar(self) -> Iterator[sqlite3.Connection]:
+        """Uma transação numa conexão que fecha ao sair: o `with` do sqlite3 só confirma, não fecha."""
         c = sqlite3.connect(str(self._db))
-        c.execute("PRAGMA journal_mode=WAL")
-        return c
+        try:
+            c.execute("PRAGMA journal_mode=WAL")
+            with c:
+                yield c
+        finally:
+            c.close()
 
     def registrar(self, demanda: str, tipo: str, quem: str, dados: dict | None = None,
                   agora: datetime | None = None) -> int:

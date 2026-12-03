@@ -9,9 +9,11 @@ import json
 import re
 import secrets
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Iterator
 
 from core.nucleo import banco
 
@@ -69,10 +71,16 @@ class Confirmacoes:
         self._db = Path(db_path)
         banco.preparar(self._db)
 
-    def _conectar(self) -> sqlite3.Connection:
+    @contextmanager
+    def _conectar(self) -> Iterator[sqlite3.Connection]:
+        """Uma transação numa conexão que fecha ao sair: o `with` do sqlite3 só confirma, não fecha."""
         c = sqlite3.connect(str(self._db))
-        c.execute("PRAGMA journal_mode=WAL")
-        return c
+        try:
+            c.execute("PRAGMA journal_mode=WAL")
+            with c:
+                yield c
+        finally:
+            c.close()
 
     def pedir(self, demanda: str, tipo: str, evento_id: int, versao: str, agora: datetime,
               codigo: str | None = None) -> str:
