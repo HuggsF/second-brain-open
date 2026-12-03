@@ -62,7 +62,9 @@ def estado(db_path: Path) -> tuple[bool, str, str]:
     c = banco.conectar(db_path)
     try:
         linha = c.execute("SELECT ligado, quando, quem FROM interruptores WHERE nome = ?", (NOME,)).fetchone()
-    except sqlite3.OperationalError:  # banco ainda sem a tabela: nunca pausado
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise  # outro erro não pode virar "não pausado"
         return False, "", ""
     finally:
         c.close()

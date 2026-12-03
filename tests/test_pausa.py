@@ -69,3 +69,34 @@ def test_agente_nao_toma_execucao_pausado(db):
     pausa.pausar(db, "teste", AGORA)
     assert servico.rodar_uma(db, "dono", lambda o: None, None, agora=lambda: AGORA) is None
     assert Execucoes(db).ler(id).dono == ""
+
+
+def test_pausado_solta_o_lease_e_retomar_deixa_tomar_na_hora(db):
+    exs = Execucoes(db)
+    id = exs.criar("teste", AGORA)
+    exs.tomar("dono", AGORA)
+
+    def primeiro(cp):
+        pausa.pausar(db, "teste", AGORA)
+        return motor.Resultado({"a": 1})
+
+    motor.rodar(db, id, "dono", [motor.Passo("a", primeiro), motor.Passo("b", lambda cp: motor.Resultado())], 0.0,
+                agora=lambda: AGORA)
+    assert exs.ler(id).dono == ""
+    pausa.retomar(db, "teste", AGORA)
+    assert exs.tomar("outro", AGORA).id == id  # sem esperar o lease vencer
+
+
+def test_erro_do_banco_nao_vira_despausado(tmp_path, monkeypatch):
+    import sqlite3 as s
+
+    class Quebrado:
+        def execute(self, *a):
+            raise s.OperationalError("disk I/O error")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(pausa.banco, "conectar", lambda p: Quebrado())
+    with pytest.raises(s.OperationalError):
+        pausa.pausado(tmp_path / "x.db")

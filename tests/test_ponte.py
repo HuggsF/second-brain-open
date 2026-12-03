@@ -106,6 +106,11 @@ class PonteTests(unittest.TestCase):
         self._rodar()
         self.assertEqual([t for t, _ in self._enviados()], ["Não estava pausado.", "Não estava pausado."])
 
+    def test_texto_depois_do_nome_do_bot_vai_ao_agente(self):
+        self._msg(1, "/pausar@HuggsBot o backup?")
+        self.assertEqual(self._rodar(), {"42:1": "aguardando"})
+        self.assertFalse(pausa.pausado(self.db))
+
     def test_texto_que_so_comeca_com_comando_vai_ao_agente(self):
         self._msg(1, "/pausar o backup amanhã?")
         self.assertEqual(self._rodar(), {"42:1": "aguardando"})

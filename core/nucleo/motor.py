@@ -180,8 +180,11 @@ def rodar(db_path: Path, execucao_id: int, dono: str,
     exs = Execucoes(db_path)
     while True:
         ex = exs.ler(execucao_id)
-        if ex.estado != Estado.EM_EXECUCAO or pausa.pausado(db_path):  # pausado: o próximo passo espera /retomar
+        if ex.estado != Estado.EM_EXECUCAO:
             return ex
+        if pausa.pausado(db_path):  # o próximo passo espera /retomar; o lease volta para quem tomar depois
+            exs.soltar(execucao_id, dono)
+            return exs.ler(execucao_id)
         feitos = list(ex.checkpoint.get("_feitos", []))
         if callable(passos):
             proximo = passos(ex.checkpoint)

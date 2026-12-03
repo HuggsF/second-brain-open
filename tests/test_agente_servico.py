@@ -173,6 +173,17 @@ class AgenteServicoTests(unittest.TestCase):
         self.assertEqual(servico.sincronizar_gasto(self.db, t, AGORA), 0)
         self.assertAlmostEqual(t.monthly_spent(2026, 12), 0.01)
 
+    def test_tracker_que_falhou_ao_abrir_nao_derruba_o_motor(self):
+        from core.budget import FailedBudgetTracker
+        self._gasto(0.01)
+        self.assertEqual(servico.disponivel(self.db, FailedBudgetTracker(BudgetConfig()), AGORA), 0.0)
+
+    def test_falha_ao_sincronizar_vira_zero(self):
+        self._gasto(0.01)
+        t = Tracker(1.0)
+        t.record = mock.Mock(side_effect=__import__("sqlite3").OperationalError("database is locked"))
+        self.assertEqual(servico.disponivel(self.db, t, AGORA), 0.0)
+
     def test_disponivel_nao_desconta_em_dobro(self):
         self._gasto(0.01)
         self.assertAlmostEqual(servico.disponivel(self.db, Tracker(1.0), AGORA), 0.99)

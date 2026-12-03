@@ -1,6 +1,7 @@
 """Ligação do agente ReAct com o resto: ferramentas padrão, orçamento do dia e o executor que toma execuções."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
@@ -13,6 +14,7 @@ from core.nucleo.execucoes import Execucao, Execucoes
 from core.policy.classes import ToolClass
 
 TIPO = "react"
+logger = logging.getLogger(__name__)
 EFEITO_MENSAGEM = "mensagem.telegram"
 
 
@@ -93,7 +95,11 @@ def disponivel(db_path: Path, tracker, agora: datetime, demanda: str = "", tipo:
     """
     if tracker is None:
         return 0.0
-    sincronizar_gasto(db_path, tracker, agora)
+    try:
+        sincronizar_gasto(db_path, tracker, agora)
+    except Exception:  # sem saber o gasto, nada pago passa sozinho: o passo para e pede o ok
+        logger.exception("não deu para copiar o gasto ao tracker")
+        return 0.0
     st, cfg = tracker.status(), tracker.config
     limites = [st.daily_remaining, st.monthly_remaining,
                cfg.por_agente_dia_usd - _gasto(db_path, agora.strftime("%Y-%m-%dT00:00:00"), tipo=tipo)]

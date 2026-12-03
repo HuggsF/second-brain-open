@@ -96,8 +96,8 @@ def _decidir(c, id_externo: str, texto: str, resposta: str, agora: datetime) -> 
 
 def _comando(texto: str) -> str:
     """`/pausar`, `/retomar` ou `/estado` (com ou sem @nome do bot); vazio se a mensagem não é só um comando."""
-    t = _normal(texto).split("@")[0]
-    return t if t in COMANDOS else ""
+    m = re.fullmatch(r"(/\w+)(@\w+)?", _normal(texto))
+    return m.group(1) if m and m.group(1) in COMANDOS else ""
 
 
 def _aplicar_comando(c, comando: str, agora: datetime) -> str:

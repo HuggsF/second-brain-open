@@ -168,6 +168,15 @@ class Execucoes:
         finally:
             c.close()
 
+    def soltar(self, id: int, dono: str) -> None:
+        """Devolve o lease de quem o tem (pausa, por exemplo): outra instância pode tomar logo."""
+        c = banco.conectar(self._db)
+        try:
+            with c:
+                c.execute("UPDATE execucoes SET dono = '', lease_ate = '' WHERE id = ? AND dono = ?", (id, dono))
+        finally:
+            c.close()
+
     def tomar(self, dono: str, agora: datetime, lease: timedelta = LEASE, id: Optional[int] = None,
               tipos: Optional[set[str]] = None) -> Optional[Execucao]:
         """Toma uma execução triada ou em execução cujo lease venceu; triada passa a em execução."""

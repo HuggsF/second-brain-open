@@ -77,6 +77,9 @@ class FailedBudgetTracker:
     def __init__(self, config: BudgetConfig) -> None:
         self._config = config
 
+    def usd_por_trace(self, trace_ids: list[str]) -> dict[str, float]:
+        return {}
+
     @property
     def config(self) -> BudgetConfig:
         return self._config
