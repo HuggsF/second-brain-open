@@ -13,6 +13,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, Optional
 
+from core import pulsos
 from core.nucleo import banco
 
 
@@ -122,10 +123,10 @@ class Execucoes:
 
         Com *checkpoint_lido*, recusa se a execução mudou desde aquela leitura (outra parada, outra resposta).
         """
-        c = banco.conectar(self._db)
+        c, espera = banco.conectar(self._db), 0.0
         try:
             with c:
-                c.execute("BEGIN IMMEDIATE")
+                espera = pulsos.comecar(c)
                 ex = self._ler(c, id)
                 self._conferir_dono(ex, dono, agora)
                 if checkpoint_lido is not None and ex.checkpoint != checkpoint_lido:
@@ -140,14 +141,15 @@ class Execucoes:
                 return self._ler(c, id)
         finally:
             c.close()
+            pulsos.anotar_espera(self._db, "nucleo", agora, espera)  # fora da transação
 
     def salvar(self, id: int, dono: str, checkpoint: dict, agora: datetime,
                efeitos: Optional[Callable[[sqlite3.Connection], None]] = None, lease: timedelta = LEASE) -> None:
         """Checkpoint sem mudar de estado, e o lease renovado, na mesma transação dos efeitos."""
-        c = banco.conectar(self._db)
+        c, espera = banco.conectar(self._db), 0.0
         try:
             with c:
-                c.execute("BEGIN IMMEDIATE")
+                espera = pulsos.comecar(c)
                 ex = self._ler(c, id)
                 self._conferir_dono(ex, dono, agora)
                 c.execute("UPDATE execucoes SET checkpoint = ?, lease_ate = ?, atualizada = ? WHERE id = ?",
@@ -156,17 +158,19 @@ class Execucoes:
                     efeitos(c)
         finally:
             c.close()
+            pulsos.anotar_espera(self._db, "nucleo", agora, espera)  # fora da transação
 
     def renovar(self, id: int, dono: str, agora: datetime, lease: timedelta = LEASE) -> None:
         """Estende o lease de quem ainda o tem; LeasePerdido se é outro dono ou se já venceu."""
-        c = banco.conectar(self._db)
+        c, espera = banco.conectar(self._db), 0.0
         try:
             with c:
-                c.execute("BEGIN IMMEDIATE")
+                espera = pulsos.comecar(c)
                 self._conferir_dono(self._ler(c, id), dono, agora)
                 c.execute("UPDATE execucoes SET lease_ate = ? WHERE id = ?", (_iso(agora + lease), id))
         finally:
             c.close()
+            pulsos.anotar_espera(self._db, "nucleo", agora, espera)  # fora da transação
 
     def soltar(self, id: int, dono: str) -> None:
         """Devolve o lease de quem o tem (pausa, por exemplo): outra instância pode tomar logo."""
@@ -180,10 +184,10 @@ class Execucoes:
     def tomar(self, dono: str, agora: datetime, lease: timedelta = LEASE, id: Optional[int] = None,
               tipos: Optional[set[str]] = None) -> Optional[Execucao]:
         """Toma uma execução triada ou em execução cujo lease venceu; triada passa a em execução."""
-        c = banco.conectar(self._db)
+        c, espera = banco.conectar(self._db), 0.0
         try:
             with c:
-                c.execute("BEGIN IMMEDIATE")
+                espera = pulsos.comecar(c)
                 sql = ("SELECT id, tipo FROM execucoes WHERE estado IN ('triada', 'em_execucao')"
                        " AND (lease_ate = '' OR lease_ate <= ?)")
                 args: list = [_iso(agora)]
@@ -202,6 +206,7 @@ class Execucoes:
                 return self._ler(c, escolhida)
         finally:
             c.close()
+            pulsos.anotar_espera(self._db, "nucleo", agora, espera)  # fora da transação
 
     def listar(self, limite: int = 50) -> list[tuple[Execucao, str, str]]:
         """As mais recentes primeiro, com (criada, atualizada)."""

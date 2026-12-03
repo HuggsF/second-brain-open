@@ -1141,7 +1141,7 @@ def despachante_cmd(uma_vez, intervalo):
     """Pede ao mantenedor, pelo Telegram, a confirmação das triagens que chegam pendentes (ADR-007)."""
     import time
     from datetime import datetime, timezone
-    from core import avisos, despachante
+    from core import avisos, despachante, pulsos
     from core.confirmacoes import Confirmacoes
     from core.eventos import Eventos
     link_base = os.environ.get("HUGGSOS_LINK_BASE", "").strip()
@@ -1157,7 +1157,10 @@ def despachante_cmd(uma_vez, intervalo):
             if n:
                 click.echo(f"despachante: {n} evento(s) tratado(s)")
         except Exception as exc:  # um ciclo ruim não derruba o serviço; o systemd guarda o log
+            if pulsos.bloqueio(exc):
+                pulsos.registrar_trava(settings.demands_db, "despachante", datetime.now(timezone.utc), lenta=False)
             click.echo(f"despachante: ciclo falhou ({type(exc).__name__}: {exc})", err=True)
+        pulsos.bater(settings.demands_db, "despachante", datetime.now(timezone.utc))
         if uma_vez:
             return
         time.sleep(intervalo)
@@ -1226,6 +1229,8 @@ def agente_rodar(uma_vez, intervalo):
     """Toma execuções do agente (novas ou aprovadas) e roda até concluir ou parar para o ok do mantenedor."""
     import socket
     import time
+    from datetime import datetime, timezone
+    from core import pulsos
     from core.agente import servico
     from core.agente.react import Agente
     from core.geracao.ligacao import _busca
@@ -1248,8 +1253,12 @@ def agente_rodar(uma_vez, intervalo):
                     esquema=esquema),
                     tracker)) is not None:
                 click.echo(f"agente: execução {ex.id} {ex.estado.value}{' (' + ex.motivo + ')' if ex.motivo else ''}")
+                pulsos.bater(settings.demands_db, "agente", datetime.now(timezone.utc))  # fila longa: vivo entre execuções
         except Exception as exc:  # uma execução ruim não derruba o executor
+            if pulsos.bloqueio(exc):
+                pulsos.registrar_trava(settings.demands_db, "agente", datetime.now(timezone.utc), lenta=False)
             click.echo(f"agente: ciclo falhou ({type(exc).__name__}: {exc})", err=True)
+        pulsos.bater(settings.demands_db, "agente", datetime.now(timezone.utc))
         if uma_vez:
             return
         time.sleep(intervalo)
@@ -1262,20 +1271,29 @@ def ponte_cmd(relay, uma_vez):
     """O que o mantenedor escreve ao bot vai ao agente do OpenBot, e a resposta volta pelo Telegram, sem pedir ok."""
     import time
     from datetime import datetime, timezone
-    from core import coletores, ponte
+    from core import coletores, ponte, pulsos
     from core.avisos import AvisoFalhou
     ponte.iniciar(settings.demands_db, datetime.now(timezone.utc))
     cliente_relay = ponte.RelaySocket(relay)
     while True:
         try:
-            espera = 0 if uma_vez else ponte.espera_do_telegram(settings.demands_db)
-            coletores.coletar_telegram(settings.demands_db, datetime.now(timezone.utc), espera=espera)
-        except AvisoFalhou as exc:
-            click.echo(f"ponte: Telegram ({exc})", err=True)
-            if not uma_vez:
-                time.sleep(10)
-        for id_externo, estado in ponte.processar(settings.demands_db, cliente_relay, datetime.now(timezone.utc)).items():
-            click.echo(f"ponte: {id_externo} {estado}")
+            try:
+                espera = 0 if uma_vez else ponte.espera_do_telegram(settings.demands_db)
+                coletores.coletar_telegram(settings.demands_db, datetime.now(timezone.utc), espera=espera)
+            except AvisoFalhou as exc:
+                click.echo(f"ponte: Telegram ({exc})", err=True)
+                if not uma_vez:
+                    time.sleep(10)
+            for id_externo, estado in ponte.processar(settings.demands_db, cliente_relay,
+                                                      datetime.now(timezone.utc)).items():
+                click.echo(f"ponte: {id_externo} {estado}")
+        except sqlite3.OperationalError as exc:
+            if not pulsos.bloqueio(exc):
+                raise
+            # banco travado é passageiro: conta e tenta na próxima volta, em vez de derrubar a ponte
+            pulsos.registrar_trava(settings.demands_db, "ponte", datetime.now(timezone.utc), lenta=False)
+            click.echo(f"ponte: banco travado ({exc})", err=True)
+        pulsos.bater(settings.demands_db, "ponte", datetime.now(timezone.utc))
         if uma_vez:
             return
 
@@ -1290,7 +1308,7 @@ def coletor_grupo():
 def coletor_rodar(sem_telegram):
     """Coleta as mensagens do mantenedor ao bot e os commits de HUGGSOS_REPOS, e propõe os assuntos recorrentes."""
     from datetime import datetime, timezone
-    from core import coletores, recorrencia
+    from core import coletores, pulsos, recorrencia
     from core.avisos import AvisoFalhou
     agora = datetime.now(timezone.utc)
     falhou = False
@@ -1303,6 +1321,7 @@ def coletor_rodar(sem_telegram):
     click.echo(f"commits: {coletores.coletar_commits(settings.demands_db, coletores.repos_configurados(), agora)} novos")
     criadas = recorrencia.detectar(settings.demands_db, settings.vault_dir, agora)
     click.echo(f"sugestões novas: {len(criadas)}")
+    pulsos.bater(settings.demands_db, "coletor", datetime.now(timezone.utc))
     if falhou:
         raise SystemExit(1)
 

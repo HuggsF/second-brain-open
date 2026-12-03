@@ -2,6 +2,7 @@
 só quando faz sentido e não repete a mensagem anterior."""
 import json
 import socket
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -97,6 +98,18 @@ class PonteTests(unittest.TestCase):
         self._rodar()
         self.assertEqual([t for t, _ in self._enviados()],
                          ["Rodando.", f"Pausado desde {AGORA.isoformat(timespec='seconds')} por telegram."])
+
+    def test_espera_lenta_pela_trava_conta_para_a_ponte(self):
+        from unittest import mock
+        from core import pulsos
+        self._msg(1, "/estado", minutos=2)
+        self._msg(2, "oi", minutos=1)
+        self.relay.responde(2, "olá")
+        with mock.patch("core.pulsos.time.monotonic", side_effect=[0.0, 1.5, 0.0, 3.0]):
+            self._rodar()  # o comando e a decisão da resposta, cada um com sua transação
+        c = sqlite3.connect(self.db)
+        self.assertEqual(c.execute("SELECT servico, bloqueios, lentas FROM travas").fetchall(), [("ponte", 0, 2)])
+        c.close()
 
     def test_comando_nao_vira_resposta_anterior(self):
         self._msg(1, "/retomar", minutos=2)

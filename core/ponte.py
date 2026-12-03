@@ -15,7 +15,7 @@ import socket
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core import coletores, pausa
+from core import coletores, pausa, pulsos
 from core.briefing import EFEITO_TEXTO
 from core.nucleo import banco, outbox
 
@@ -85,11 +85,11 @@ def _avisar_falha(c, id_externo: str, motivo: str, agora: datetime) -> None:
                        "responder_a": int(mid) if mid.isdigit() else None}, agora)
 
 
-def _decidir(c, id_externo: str, texto: str, resposta: str, agora: datetime) -> str:
+def _decidir(c, db_path: Path, id_externo: str, texto: str, resposta: str, agora: datetime) -> str:
     """Valida e, se fizer sentido, põe a resposta na outbox; tudo numa transação com o estado."""
     resposta = (resposta or "").strip()[:MAX_RESPOSTA]
     with c:
-        c.execute("BEGIN IMMEDIATE")
+        espera = pulsos.comecar(c)
         # a "mensagem anterior" é a última resposta posta na fila que não falhou, na ordem em que foram postas
         anterior = c.execute(
             "SELECT p.resposta FROM ponte p LEFT JOIN outbox o ON o.chave = 'ponte:' || p.id_externo"
@@ -106,6 +106,7 @@ def _decidir(c, id_externo: str, texto: str, resposta: str, agora: datetime) -> 
                               {"texto": resposta, "responder_a": int(mid) if mid.isdigit() else None}, agora)
         seq = c.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM ponte").fetchone()[0] if estado == "enviada" else None
         _gravar(c, id_externo, agora, estado=estado, resposta=resposta, seq=seq)
+    pulsos.anotar_espera(db_path, "ponte", agora, espera)
     return estado
 
 
@@ -139,11 +140,12 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
             chat, _, mid = id_externo.partition(":")
             if estado is None and pausa.comando(texto):
                 with c:
-                    c.execute("BEGIN IMMEDIATE")
+                    espera = pulsos.comecar(c)
                     resposta = _aplicar_comando(c, pausa.comando(texto), agora)
                     outbox.enfileirar(c, EFEITO_TEXTO, f"ponte:{id_externo}", "no_maximo_uma",
                                       {"texto": resposta, "responder_a": int(mid) if mid.isdigit() else None}, agora)
                     _gravar(c, id_externo, agora, estado="comando", resposta=resposta)
+                pulsos.anotar_espera(db_path, "ponte", agora, espera)
                 mudou[id_externo] = "comando"
                 continue
             if estado != "aguardando":
@@ -168,7 +170,7 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
                 continue  # relay ou OpenBot fora agora: a entrega segue aberta e é lida na próxima volta
             status = estado_entrega.get("status")
             if status == "completed":
-                mudou[id_externo] = _decidir(c, id_externo, texto, estado_entrega.get("resposta") or "", agora)
+                mudou[id_externo] = _decidir(c, db_path, id_externo, texto, estado_entrega.get("resposta") or "", agora)
             elif status in _FIM:
                 with c:
                     _gravar(c, id_externo, agora, estado="falhou")

@@ -83,3 +83,13 @@ def test_reserva_nao_passa_do_disponivel(tmp_path):
         assert reservas.liquidar(c, "r1", 0.2, T0) == pytest.approx(0.4)
         reservas.reservar(c, "r2", 0.5, 1.0, T0)
     c.close()
+
+
+def test_espera_lenta_pela_trava_e_contada(exs, tmp_path):
+    from unittest import mock
+    from core import pulsos
+    id = exs.criar("teste", T0)
+    with mock.patch("core.pulsos.time.monotonic", side_effect=[0.0, 0.2, 10.0, 12.0]):
+        exs.mudar(id, Estado.EM_EXECUCAO, "x", T0)  # 0,2 s: não conta
+        exs.mudar(id, Estado.CONCLUIDA, "x", T0)  # 2 s: conta
+    assert pulsos.resumo_travas(tmp_path / "d.db", T0) == (0, 1)
