@@ -121,3 +121,25 @@ def test_painel_responde_e_mata_o_link(tmp_path):
     with pytest.raises(CodigoVencido):
         Confirmacoes(db).abrir(codigo, T0)
     assert Confirmacoes(db).situacao(aid)[0] == "recusada"
+
+
+class ClienteLocal(ClienteFalso):
+    """Modelo local: recebe o esquema com argumentos como objeto e devolve objeto."""
+
+    def chat(self, model, system, user, schema):
+        self.esquema = schema
+        d = self.decisoes.pop(0)
+        return Feito(json.dumps({"pensamento": "", "ferramenta": "", "argumentos": {}, "resposta": "", **d}))
+
+
+def test_modelo_local_usa_argumentos_como_objeto(tmp_path):
+    from core.agente.react import ESQUEMA_LOCAL
+    buscas = []
+    cliente = ClienteLocal([{"acao": "usar", "ferramenta": "buscar", "argumentos": {"pergunta": "backup"}},
+                            {"acao": "responder", "resposta": "às 3h"}])
+    agente = Agente("quando roda o backup?", _ferramentas(buscas), cliente, "m", esquema=ESQUEMA_LOCAL)
+    _, _, ex = _rodar(tmp_path, agente)
+    assert ex.estado is Estado.CONCLUIDA
+    assert buscas == [{"pergunta": "backup"}]
+    assert ex.checkpoint["historico"][0]["argumentos"] == '{"pergunta": "backup"}'  # o painel mostra texto
+    assert cliente.esquema["properties"]["argumentos"] == {"type": "object"}

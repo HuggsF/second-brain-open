@@ -1226,7 +1226,7 @@ def agente_rodar(uma_vez, intervalo):
     import socket
     import time
     from core.agente import servico
-    from core.agente.react import Agente
+    from core.agente.react import ESQUEMA, ESQUEMA_LOCAL, Agente
     from core.geracao.ligacao import _busca
     from core.local_tasks.answer import default_budget_tracker
     from core.local_tasks.profile import load_profile
@@ -1234,12 +1234,14 @@ def agente_rodar(uma_vez, intervalo):
     perfil = load_profile()
     cliente, tracker = build_client(perfil), default_budget_tracker(perfil)
     modelo = perfil.providers[0].model if perfil.providers else perfil.local_model
+    local = not perfil.providers or perfil.providers[0].kind == "ollama"
     ferramentas = servico.ferramentas_padrao(_busca)
     dono = f"{socket.gethostname()}:{os.getpid()}"
     while True:
         try:
             while (ex := servico.rodar_uma(settings.demands_db, dono, lambda obj: Agente(
-                    obj, ferramentas, cliente, modelo, preco=lambda f: servico.preco_da_chamada(cliente, f)),
+                    obj, ferramentas, cliente, modelo, preco=lambda f: servico.preco_da_chamada(cliente, f),
+                    esquema=ESQUEMA_LOCAL if local else ESQUEMA),
                     tracker)) is not None:
                 click.echo(f"agente: execução {ex.id} {ex.estado.value}{' (' + ex.motivo + ')' if ex.motivo else ''}")
         except Exception as exc:  # uma execução ruim não derruba o executor

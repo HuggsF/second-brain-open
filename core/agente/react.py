@@ -30,10 +30,12 @@ ESQUEMA = {
     "required": ["pensamento", "acao", "ferramenta", "argumentos", "resposta"],
     "additionalProperties": False,
 }
+# Modelo local pequeno (Ollama): gerar JSON dentro de uma string o faz entrar em laço; objeto livre ele segue bem.
+ESQUEMA_LOCAL = {**ESQUEMA, "properties": {**ESQUEMA["properties"], "argumentos": {"type": "object"}}}
 CONTRATO = """Você é o agente pessoal do mantenedor. Objetivo: {objetivo}
 
 Contrato:
-- Use só as ferramentas abaixo; para usar, acao="usar", ferramenta=<nome>, argumentos=<JSON em texto>.
+- Use só as ferramentas abaixo; para usar, acao="usar", ferramenta=<nome>, argumentos=<os argumentos da ferramenta, em JSON>.
 - Quando tiver a resposta, acao="responder" e escreva em "resposta"; sem base nas observações, diga que não sabe.
 - No máximo {max_voltas} voltas. Pensamento curto, em português.
 - Ferramenta que gasta dinheiro ou fala com alguém de fora só roda depois do ok do mantenedor.
@@ -63,6 +65,7 @@ class Agente:
     custo_pensar_usd: float = 0.01  # reserva por volta; o liquidado vem de `preco`, quando há
     preco: Optional[Callable[[object], float]] = None  # Completion -> US$ pela tabela do provedor
     max_voltas: int = 6
+    esquema: dict = field(default_factory=lambda: ESQUEMA)
     limite_automatico_usd: float = 0.0
     _por_nome: dict = field(init=False)
 
@@ -77,10 +80,12 @@ class Agente:
         def executar(cp: dict) -> motor.Resultado:
             historico = cp.get("historico", [])
             usuario = json.dumps({"voltas_feitas": n, "historico": historico}, ensure_ascii=False)
-            feito = self.cliente.chat(self.modelo, self._sistema(), usuario, ESQUEMA)
+            feito = self.cliente.chat(self.modelo, self._sistema(), usuario, self.esquema)
             decisao = json.loads(feito.text)
             if not isinstance(decisao, dict) or decisao.get("acao") not in ("usar", "responder"):
                 raise ValueError("decisão fora do esquema")
+            if isinstance(decisao.get("argumentos"), dict):  # esquema local: o histórico guarda sempre texto
+                decisao["argumentos"] = json.dumps(decisao["argumentos"], ensure_ascii=False)
             custo = self.preco(feito) if self.preco else self.custo_pensar_usd
             return motor.Resultado({"historico": historico + [{"volta": n, **decisao}]}, custo_real=custo)
         return motor.Passo(f"pensar:{n}", executar, estimativa_usd=self.custo_pensar_usd,
@@ -90,8 +95,9 @@ class Agente:
         nome = decisao.get("ferramenta", "")
         ferramenta = self._por_nome.get(nome)
         try:
-            args = json.loads(decisao.get("argumentos") or "{}")
-        except ValueError:
+            brutos = decisao.get("argumentos") or "{}"
+            args = brutos if isinstance(brutos, dict) else json.loads(brutos)
+        except (TypeError, ValueError):
             args = None
 
         def observar(obs: dict):
