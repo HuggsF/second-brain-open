@@ -67,12 +67,35 @@ chown -R "$DONO:$DONO" "$FICHAS"
 chmod -R u+rwX,g+rX,g-w,o-rwx "$FICHAS"
 
 echo "== 4. serviços"
-install -d -m 755 /etc/systemd/system/cerebro-mcp.service.d
-cat > /etc/systemd/system/cerebro-mcp.service.d/fichas-e-demandas.conf <<EOF
+# a unidade do cérebro vai inteira daqui (antes o arquivo base só existia na VPS, com um drop-in por cima)
+cat > /etc/systemd/system/cerebro-mcp.service <<EOF
+[Unit]
+Description=HuggsOS - servidor MCP do cérebro (loopback)
+After=network.target
+
 [Service]
+User=$DONO
+Group=$DONO
+WorkingDirectory=$APP
+Environment=BRAIN_VAULT_DIR=$BASE/vault
+Environment=BRAIN_PROFILES_DIR=$BASE/perfis
+Environment=BRAIN_PROFILE=pessoal
+Environment=BRAIN_INDEX_PATH=$RUNTIME/indice-busca.db
 Environment=BRAIN_FICHAS_DIR=$FICHAS
 Environment=BRAIN_DEMANDS_DB=$BANCO
+Environment=CEREBRO_HTTP=127.0.0.1:8765
+ExecStart=$VENV/bin/python $APP/mcp_servers/cerebro_mcp.py
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$BASE
+
+[Install]
+WantedBy=multi-user.target
 EOF
+rm -f /etc/systemd/system/cerebro-mcp.service.d/fichas-e-demandas.conf  # já está na unidade acima
 cat > /etc/systemd/system/huggsos-painel.service <<EOF
 [Unit]
 Description=HuggsOS - painel (socket Unix, sem porta)
