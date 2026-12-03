@@ -1135,7 +1135,8 @@ def artefato_eval_cmd(dataset_path, min_valid):
 
 @cli.command("despachante")
 @click.option("--uma-vez", is_flag=True, help="Trata os eventos pendentes e sai")
-@click.option("--intervalo", default=15, show_default=True, type=click.IntRange(1, 3600), help="Segundos entre ciclos")
+@click.option("--intervalo", default=2, show_default=True, type=click.IntRange(1, 3600),
+              help="Segundos entre ciclos (a resposta da ponte sai por aqui)")
 def despachante_cmd(uma_vez, intervalo):
     """Pede ao mantenedor, pelo Telegram, a confirmação das triagens que chegam pendentes (ADR-007)."""
     import time
@@ -1267,7 +1268,8 @@ def ponte_cmd(relay, uma_vez):
     cliente_relay = ponte.RelaySocket(relay)
     while True:
         try:
-            coletores.coletar_telegram(settings.demands_db, datetime.now(timezone.utc), espera=0 if uma_vez else 25)
+            espera = 0 if uma_vez else ponte.espera_do_telegram(settings.demands_db)
+            coletores.coletar_telegram(settings.demands_db, datetime.now(timezone.utc), espera=espera)
         except AvisoFalhou as exc:
             click.echo(f"ponte: Telegram ({exc})", err=True)
             if not uma_vez:

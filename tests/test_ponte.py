@@ -115,6 +115,16 @@ class PonteTests(unittest.TestCase):
         self._msg(1, "/pausar o backup amanhã?")
         self.assertEqual(self._rodar(), {"42:1": "aguardando"})
 
+    def test_espera_curta_so_com_resposta_do_agente_pendente(self):
+        self.assertEqual(ponte.espera_do_telegram(self.db), ponte.ESPERA_LONGA_S)
+        self._msg(1, "oi")
+        self._rodar()  # foi ao agente; a resposta ainda não veio
+        self.assertEqual(ponte.espera_do_telegram(self.db), ponte.ESPERA_CURTA_S)
+        self.relay.responde(1, "Oi!")
+        self._rodar()
+        self.assertEqual(ponte.espera_do_telegram(self.db), ponte.ESPERA_LONGA_S)
+        self.assertLessEqual(ponte.ESPERA_CURTA_S, 2)
+
     def test_resposta_igual_a_anterior_nao_sai(self):
         self._msg(1, "oi")
         self._msg(2, "e agora?")

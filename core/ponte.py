@@ -23,6 +23,10 @@ MAX_RESPOSTA = 3500
 MAX_TENTATIVAS = 3
 PRAZO = timedelta(hours=24)  # entrega que não termina nisso (agente esperando alguém, por exemplo) expira
 ESPERA_RELAY_S = 60
+# long polling do Telegram: longo quando nada espera o agente (mensagem nova chega na hora mesmo assim);
+# curto quando há resposta pendente, para a ponte conferir a entrega logo e não 25 s depois
+ESPERA_LONGA_S = 25
+ESPERA_CURTA_S = 2
 _INICIO = "ponte-inicio"
 _TABELA = ("CREATE TABLE IF NOT EXISTS ponte (id_externo TEXT PRIMARY KEY, estado TEXT NOT NULL,"
            " tentativas INTEGER NOT NULL DEFAULT 0, entrega TEXT, resposta TEXT, seq INTEGER,"
@@ -39,6 +43,18 @@ class PonteFalhou(Exception):
 
 def _normal(texto: str) -> str:
     return re.sub(r"\s+", " ", (texto or "").strip().lower())
+
+
+def espera_do_telegram(db_path: Path) -> int:
+    """Segundos de long polling da próxima volta: curto enquanto alguma resposta do agente está pendente."""
+    c = banco.conectar(db_path)
+    try:
+        with c:
+            c.execute(_TABELA)
+        aberta = c.execute("SELECT 1 FROM ponte WHERE estado = 'aguardando' LIMIT 1").fetchone()
+    finally:
+        c.close()
+    return ESPERA_CURTA_S if aberta else ESPERA_LONGA_S
 
 
 def iniciar(db_path: Path, agora: datetime) -> None:
