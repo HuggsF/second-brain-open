@@ -36,7 +36,9 @@ TRANSICOES: dict[Estado, frozenset[Estado]] = {
     E.CONCLUIDA: frozenset(), E.RECUSADA: frozenset(), E.EXPIRADA: frozenset(), E.FALHOU: frozenset(),
 }
 TERMINAIS = frozenset(e for e, saidas in TRANSICOES.items() if not saidas)
-LEASE = timedelta(minutes=5)
+# shortcut: lease fixo, sem renovação durante o passo; um passo (chamada paga incluída) tem de acabar antes
+# dele, senão outra instância toma a execução. Trocar por heartbeat se surgir passo mais longo que isso.
+LEASE = timedelta(minutes=15)
 
 
 class TransicaoInvalida(Exception):

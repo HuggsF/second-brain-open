@@ -53,6 +53,12 @@ def _chave(ex_id: int, passo: str) -> str:
     return f"exec:{ex_id}:{passo}"
 
 
+def _incerta(c, chave: str, agora: datetime) -> None:
+    """A chamada pode ter saído: a reserva conta como gasta pelo estimado e sai do caminho de uma nova."""
+    c.execute("UPDATE reservas SET status = 'incerta', real = estimado, chave = chave || ':incerta:' || id,"
+              " atualizada = ? WHERE chave = ? AND status = 'reservada'", (agora.isoformat(timespec="seconds"), chave))
+
+
 def _parar(exs: Execucoes, ex: Execucao, dono: str, passo: Passo, por: str, motivo: str, agora: datetime) -> Execucao:
     """Para em aguardando_aprovacao com o pedido de ok e o aviso, numa transação."""
     descricao = f"{passo.descricao or passo.nome}: {motivo}"
@@ -68,8 +74,12 @@ def _parar(exs: Execucoes, ex: Execucao, dono: str, passo: Passo, por: str, moti
                      dono=dono, efeitos=pedir)
 
 
-def responder(db_path: Path, execucao_id: int, resposta: str, quem: str, agora: datetime) -> Execucao:
-    """Aplica a resposta do mantenedor a uma execução parada; outra instância a toma depois com `tomar`."""
+def responder(db_path: Path, execucao_id: int, resposta: str, quem: str, agora: datetime,
+              codigo: Optional[str] = None, motivo: str = "") -> Execucao:
+    """Aplica a resposta do mantenedor a uma execução parada; outra instância a toma depois com `tomar`.
+
+    Com *codigo*, a resposta do link é gravada na mesma transação: ou as duas ficam, ou nenhuma.
+    """
     exs = Execucoes(db_path)
     ex = exs.ler(execucao_id)
     if ex.estado != Estado.AGUARDANDO_APROVACAO:
@@ -78,25 +88,60 @@ def responder(db_path: Path, execucao_id: int, resposta: str, quem: str, agora: 
     passo = parado.get("passo", "")
     chave = _chave(execucao_id, passo)
     cp = {k: v for k, v in ex.checkpoint.items() if k != "_parado"}
+    por = parado.get("por")
+    if resposta not in ("aprovada", "recusada"):
+        raise ValueError("resposta deve ser aprovada ou recusada")
     if resposta == "aprovada":
-        cp["_liberados"] = sorted(set(cp.get("_liberados", [])) | {passo})
+        # o ok vale só para o motivo da parada: aprovar um envio não tira o teto de orçamento
+        lista = {"acao": "_aprovados", "orcamento": "_sem_teto"}.get(por)
+        if lista:
+            cp[lista] = sorted(set(cp.get(lista, [])) | {passo})
 
-        def soltar(c):
-            if parado.get("por") == "queda":  # a chamada pode ter saído: fica registrada como incerta
-                c.execute("UPDATE reservas SET status = 'incerta', chave = chave || ':incerta:' || id,"
-                          " atualizada = ? WHERE chave = ? AND status = 'reservada'", (agora.isoformat(), chave))
-        return exs.mudar(execucao_id, Estado.EM_EXECUCAO, quem, agora, motivo="aprovada", checkpoint=cp,
-                         efeitos=soltar)
-    if resposta == "recusada":
-        return exs.mudar(execucao_id, Estado.RECUSADA, quem, agora, motivo="recusada", checkpoint=cp,
-                         efeitos=lambda c: reservas.devolver(c, chave, agora))
-    raise ValueError("resposta deve ser aprovada ou recusada")
+    def aplicar(c):
+        if codigo is not None:
+            Confirmacoes.responder_em(c, codigo, resposta, motivo, agora)
+        if por == "queda":
+            _incerta(c, chave, agora)
+        else:
+            reservas.devolver(c, chave, agora)
+    para = Estado.EM_EXECUCAO if resposta == "aprovada" else Estado.RECUSADA
+    return exs.mudar(execucao_id, para, quem, agora, motivo=resposta, checkpoint=cp, efeitos=aplicar)
+
+
+def expirar_paradas(db_path: Path, agora: datetime) -> int:
+    """Execuções paradas cujo pedido de ok venceu sem resposta passam a expirada; a reserva não fica presa."""
+    c = banco.conectar(db_path)
+    try:
+        ids = [r[0] for r in c.execute(
+            "SELECT id FROM execucoes e WHERE estado = 'aguardando_aprovacao' AND NOT EXISTS (SELECT 1 FROM aprovacoes a"
+            " WHERE a.execucao_id = e.id AND a.respondida_em IS NULL AND a.expira > ?)",
+            (agora.isoformat(timespec="seconds"),))]
+    finally:
+        c.close()
+    exs = Execucoes(db_path)
+    n = 0
+    for id in ids:
+        ex = exs.ler(id)
+        parado = ex.checkpoint.get("_parado") or {}
+        chave = _chave(id, parado.get("passo", ""))
+
+        def soltar(c, chave=chave, por=parado.get("por")):
+            (_incerta if por == "queda" else reservas.devolver)(c, chave, agora)
+        try:
+            exs.mudar(id, Estado.EXPIRADA, "sistema", agora, motivo="pedido de ok venceu sem resposta", efeitos=soltar)
+            n += 1
+        except TransicaoInvalida:  # respondida no meio da varredura
+            pass
+    return n
 
 
 def rodar(db_path: Path, execucao_id: int, dono: str, passos: list[Passo], disponivel_usd: float,
-          agora: Callable[[], datetime] = _agora, gancho: Callable[[str], None] = lambda ponto: None,
-          registrar_custo: Optional[Callable[[str, float], None]] = None) -> Execucao:
-    """Roda até concluir, parar para aprovação ou falhar. Quem chama já tomou a execução (lease em *dono*)."""
+          agora: Callable[[], datetime] = _agora, gancho: Callable[[str], None] = lambda ponto: None) -> Execucao:
+    """Roda até concluir, parar para aprovação ou falhar. Quem chama já tomou a execução (lease em *dono*).
+
+    O custo de cada passo pago fica em `reservas` (liquidada pelo real, incerta pelo estimado), na transação do
+    checkpoint; quem soma o gasto lê dali.
+    """
     exs = Execucoes(db_path)
     while True:
         ex = exs.ler(execucao_id)
@@ -107,8 +152,7 @@ def rodar(db_path: Path, execucao_id: int, dono: str, passos: list[Passo], dispo
         if proximo is None:
             return exs.mudar(execucao_id, Estado.CONCLUIDA, dono, agora(), dono=dono)
         chave = _chave(execucao_id, proximo.nome)
-        liberado = proximo.nome in ex.checkpoint.get("_liberados", [])
-        if proximo.pede_aprovacao and not liberado:
+        if proximo.pede_aprovacao and proximo.nome not in ex.checkpoint.get("_aprovados", []):
             return _parar(exs, ex, dono, proximo, "acao", "precisa do seu ok antes de rodar", agora())
         if proximo.estimativa_usd > 0:
             c = banco.conectar(db_path)
@@ -119,7 +163,7 @@ def rodar(db_path: Path, execucao_id: int, dono: str, passos: list[Passo], dispo
             if aberta == "reservada":
                 return _parar(exs, ex, dono, proximo, "queda",
                               "a chamada paga pode ter acontecido antes da queda", agora())
-            limite = float("inf") if liberado else disponivel_usd
+            limite = float("inf") if proximo.nome in ex.checkpoint.get("_sem_teto", []) else disponivel_usd
             try:
                 exs.salvar(execucao_id, dono, ex.checkpoint, agora(), efeitos=lambda c: reservas.reservar(
                     c, chave, proximo.estimativa_usd, limite, agora(), execucao_id))
@@ -130,8 +174,8 @@ def rodar(db_path: Path, execucao_id: int, dono: str, passos: list[Passo], dispo
             res = proximo.executar(dict(ex.checkpoint))
         except Exception as exc:
             def devolver(c):
-                if proximo.estimativa_usd > 0:
-                    reservas.devolver(c, chave, agora())
+                if proximo.estimativa_usd > 0:  # o erro pode ter vindo depois da chamada paga
+                    _incerta(c, chave, agora())
             return exs.mudar(execucao_id, Estado.FALHOU, dono, agora(), dono=dono, efeitos=devolver,
                              motivo=f"passo {proximo.nome}: {type(exc).__name__}")
         gancho(f"depois:{proximo.nome}")
@@ -143,6 +187,4 @@ def rodar(db_path: Path, execucao_id: int, dono: str, passos: list[Passo], dispo
             for i in res.intencoes:
                 outbox.enfileirar(c, i.efeito, f"{chave}{i.sufixo}", i.entrega, i.dados, agora(), execucao_id)
         exs.salvar(execucao_id, dono, novo, agora(), efeitos=gravar)
-        if proximo.estimativa_usd > 0 and registrar_custo:
-            registrar_custo(chave, res.custo_real)
         gancho(f"gravado:{proximo.nome}")

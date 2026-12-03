@@ -62,9 +62,12 @@ class AvisosTests(unittest.TestCase):
         self.assertEqual(self.pedidos, [])
 
     def test_recusa_do_telegram_vira_aviso_falhou_sem_expor_token_nem_chat(self):
-        for status, corpo in ((500, None), (403, {"ok": False, "description": "bot was blocked"}),
-                              (200, {"ok": False})):
-            with self.assertRaises(avisos.AvisoFalhou) as erro:
+        for status, corpo, classe in ((403, {"ok": False, "description": "bot was blocked"}, avisos.AvisoFalhou),
+                                      (400, None, avisos.AvisoFalhou),
+                                      # ambíguo: pode ter saído, então não se repete
+                                      (500, None, avisos.AvisoIncerto), (502, None, avisos.AvisoIncerto),
+                                      (200, {"ok": False}, avisos.AvisoIncerto)):
+            with self.assertRaises(classe) as erro:
                 self._enviar(status=status, corpo=corpo)
             self.assertNotIn(TOKEN, str(erro.exception))
             self.assertNotIn(CHAT, str(erro.exception))

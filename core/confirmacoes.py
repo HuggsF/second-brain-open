@@ -151,16 +151,22 @@ class Confirmacoes:
         motivo = (motivo or "").strip()[:2000]
         if resposta == "devolvida" and not motivo:
             raise ValueError("devolver exige motivo")
-        h = _hash(codigo)
         with self._conectar() as c:
-            self._ler(c, h)
-            # uma instrução só: duas respostas ao mesmo tempo não passam as duas
-            cur = c.execute("UPDATE aprovacoes SET respondida_em = ?, resposta = ?, motivo = ?"
-                            " WHERE codigo_hash = ? AND respondida_em IS NULL AND expira > ?",
-                            (_iso(agora), resposta, motivo, h, _iso(agora)))
-            if cur.rowcount != 1:
-                raise CodigoVencido()
-            return self._ler(c, h)
+            return self.responder_em(c, codigo, resposta, motivo, agora)
+
+    @classmethod
+    def responder_em(cls, c: sqlite3.Connection, codigo: str, resposta: str, motivo: str,
+                     agora: datetime) -> Confirmacao:
+        """Na transação de quem chama, para a resposta e o efeito dela gravarem juntos."""
+        h = _hash(codigo)
+        cls._ler(None, c, h)
+        # uma instrução só: duas respostas ao mesmo tempo não passam as duas
+        cur = c.execute("UPDATE aprovacoes SET respondida_em = ?, resposta = ?, motivo = ?"
+                        " WHERE codigo_hash = ? AND respondida_em IS NULL AND expira > ?",
+                        (_iso(agora), resposta, motivo, h, _iso(agora)))
+        if cur.rowcount != 1:
+            raise CodigoVencido()
+        return cls._ler(None, c, h)
 
     def reabrir(self, codigo: str) -> None:
         """Desfaz a resposta quando o efeito dela não chegou a ser gravado; o prazo continua o mesmo."""

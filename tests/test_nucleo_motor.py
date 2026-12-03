@@ -59,7 +59,7 @@ def _retomar(db, id, chamadas):
     passos = [motor.Passo("preparar", lambda cp: motor.Resultado()),
               motor.Passo("pagar", pagar, estimativa_usd=0.05),
               motor.Passo("fechar", lambda cp: motor.Resultado({"fim": cp["resposta"]}))]
-    depois = datetime.now(timezone.utc) + timedelta(minutes=10)  # lease da instância morta venceu
+    depois = datetime.now(timezone.utc) + timedelta(minutes=20)  # lease da instância morta venceu
     assert Execucoes(db).tomar("novo", depois, id=id) is not None
     ex = motor.rodar(db, id, "novo", passos, 1.0, agora=lambda: depois)
     return ex, contador
@@ -86,7 +86,7 @@ def test_queda_entre_a_chamada_e_o_checkpoint_para_e_pede_aprovacao(tmp_path):
     # o efeito do passo perdido não sai; só o pedido de ok ao mantenedor
     assert [i.efeito for i in Outbox(db).listar()] == ["aviso.telegram"]
     # o mantenedor aprova: o passo roda de novo, a reserva antiga fica como incerta
-    agora = datetime.now(timezone.utc) + timedelta(minutes=20)
+    agora = datetime.now(timezone.utc) + timedelta(minutes=40)
     motor.responder(db, id, "aprovada", "hugo", agora)
     assert Execucoes(db).tomar("outro", agora, id=id) is not None
     fim = motor.rodar(db, id, "outro", [motor.Passo("preparar", lambda cp: motor.Resultado()),
@@ -123,7 +123,7 @@ def test_orcamento_insuficiente_para(tmp_path):
     assert ex.estado == Estado.AGUARDANDO_APROVACAO and ex.motivo.startswith("orçamento")
 
 
-def test_passo_que_falha_devolve_a_reserva(tmp_path):
+def test_passo_que_falha_conta_a_reserva_como_incerta(tmp_path):
     db = tmp_path / "d.db"
     exs = Execucoes(db)
     id = exs.criar("teste", T0)
@@ -133,7 +133,11 @@ def test_passo_que_falha_devolve_a_reserva(tmp_path):
         raise ValueError("x")
     ex = motor.rodar(db, id, "a", [motor.Passo("p", quebra, estimativa_usd=0.1)], 1.0, agora=lambda: T0)
     assert ex.estado == Estado.FALHOU
-    assert Reservas(db).status(f"exec:{id}:p") == "devolvida"
+    # o erro pode ter vindo depois da chamada paga: conta pelo estimado e libera a chave
+    from core.nucleo import banco
+    c = banco.conectar(db)
+    assert c.execute("SELECT status, real FROM reservas").fetchall() == [("incerta", 0.1)]
+    c.close()
 
 
 def _parada(tmp_path, passos):
@@ -174,3 +178,65 @@ def test_aprovar_orcamento_libera_o_passo(tmp_path):
     Execucoes(db).tomar("b", T0, id=id)
     assert motor.rodar(db, id, "b", passos, 1.0, agora=lambda: T0).estado == Estado.CONCLUIDA
     assert Reservas(db).status(f"exec:{id}:caro") == "liquidada"
+
+
+def test_recusa_depois_de_queda_conta_o_gasto_como_incerto(tmp_path):
+    db, chamadas, id, r = _rodar_ate_cair(tmp_path, "depois:pagar")
+    agora = datetime.now(timezone.utc) + timedelta(minutes=20)
+    Execucoes(db).tomar("novo", agora, id=id)
+    motor.rodar(db, id, "novo", [motor.Passo("preparar", lambda cp: motor.Resultado()),
+                                 motor.Passo("pagar", lambda cp: motor.Resultado(), estimativa_usd=0.05)],
+                1.0, agora=lambda: agora)
+    assert motor.responder(db, id, "recusada", "hugo", agora).estado == Estado.RECUSADA
+    from core.nucleo import banco
+    c = banco.conectar(db)
+    assert c.execute("SELECT status, real FROM reservas").fetchall() == [("incerta", 0.05)]
+    c.close()
+
+
+def test_pedido_vencido_expira_a_execucao_e_solta_a_reserva(tmp_path):
+    db, chamadas, id, r = _rodar_ate_cair(tmp_path, "depois:pagar")
+    agora = datetime.now(timezone.utc) + timedelta(minutes=20)
+    Execucoes(db).tomar("novo", agora, id=id)
+    motor.rodar(db, id, "novo", [motor.Passo("preparar", lambda cp: motor.Resultado()),
+                                 motor.Passo("pagar", lambda cp: motor.Resultado(), estimativa_usd=0.05)],
+                1.0, agora=lambda: agora)
+    assert motor.expirar_paradas(db, agora) == 0  # o pedido ainda vale
+    depois = agora + timedelta(hours=49)
+    assert motor.expirar_paradas(db, depois) == 1
+    assert Execucoes(db).ler(id).estado == Estado.EXPIRADA
+    from core.nucleo import banco, reservas
+    c = banco.conectar(db)
+    assert reservas.reservado(c) == 0
+    c.close()
+
+
+def test_aprovar_envio_nao_tira_o_teto(tmp_path):
+    passos = [motor.Passo("enviar_pago", lambda cp: motor.Resultado(), estimativa_usd=2.0, pede_aprovacao=True)]
+    db, id, ex = _parada(tmp_path, passos)
+    motor.responder(db, id, "aprovada", "hugo", T0)
+    Execucoes(db).tomar("b", T0, id=id)
+    ex = motor.rodar(db, id, "b", passos, 1.0, agora=lambda: T0)
+    assert ex.estado == Estado.AGUARDANDO_APROVACAO and ex.motivo.startswith("orçamento")
+
+
+def test_resposta_do_link_e_da_execucao_gravam_juntas(tmp_path):
+    from core.confirmacoes import CodigoVencido, Confirmacoes
+    passos = [motor.Passo("enviar", lambda cp: motor.Resultado(), pede_aprovacao=True)]
+    db, id, ex = _parada(tmp_path, passos)
+    aid = Outbox(db).listar()[0].dados["aprovacao_id"]
+    cf = Confirmacoes(db)
+    codigo = cf.armar(aid, T0)
+    Execucoes(db).mudar(id, Estado.EXPIRADA, "sistema", T0)  # a execução saiu por outro caminho
+    with pytest.raises(Exception):
+        motor.responder(db, id, "aprovada", "hugo", T0, codigo=codigo)
+    assert cf.situacao(aid)[0] is None  # a resposta não ficou gravada sozinha
+    # e o caminho feliz grava as duas
+    (tmp_path / "b").mkdir()
+    db2, id2, _ = _parada(tmp_path / "b", passos)
+    aid2 = Outbox(db2).listar()[0].dados["aprovacao_id"]
+    codigo2 = Confirmacoes(db2).armar(aid2, T0)
+    motor.responder(db2, id2, "aprovada", "hugo", T0, codigo=codigo2)
+    assert Confirmacoes(db2).situacao(aid2)[0] == "aprovada"
+    with pytest.raises(CodigoVencido):
+        Confirmacoes(db2).abrir(codigo2, T0)

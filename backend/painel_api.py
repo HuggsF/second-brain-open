@@ -31,7 +31,7 @@ from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand
 from core.docs_registry import DocsRegistryError
 from core.confirmacoes import CodigoInvalido, CodigoVencido, Confirmacoes, versao
 from core.nucleo import motor
-from core.nucleo.execucoes import TransicaoInvalida
+from core.nucleo.execucoes import Estado, Execucoes, TransicaoInvalida
 from core.eventos import Eventos
 from core.triagem import PROXIMA_FASE, Trilha, aprovar_triagem
 from core.vault_docs import DocError, resolve_relative
@@ -461,6 +461,13 @@ def _abrir_confirmacao(codigo: str):
     except CodigoVencido:
         return JSONResponse({"erro": VENCIDO}, status_code=410)
     if conf.tipo == "acao":
+        if conf.execucao_id is not None:
+            try:
+                parada = Execucoes(settings.demands_db).ler(conf.execucao_id).estado == Estado.AGUARDANDO_APROVACAO
+            except KeyError:
+                parada = False
+            if not parada:
+                return JSONResponse({"erro": "esta ação já foi resolvida por outro caminho"}, status_code=410)
         return conf_db, conf, None, None, None
     svc = _servico()
     d = svc.get_demand(conf.demanda)
@@ -546,20 +553,17 @@ def _responder_acao(conf_db, conf, codigo: str, resposta, corpo) -> JSONResponse
     """Ok (ou não) para uma ação; com execução, a resposta religa ou encerra a execução parada."""
     if resposta not in ("aprovada", "recusada"):
         return JSONResponse({"erro": "resposta deve ser aprovada ou recusada"}, status_code=400)
+    estado = None
     try:
-        conf_db.responder(codigo, resposta, _motivo(corpo, False), _agora())
+        if conf.execucao_id is None:
+            conf_db.responder(codigo, resposta, _motivo(corpo, False), _agora())
+        else:  # resposta e mudança da execução numa transação só
+            estado = motor.responder(settings.demands_db, conf.execucao_id, resposta, ATOR, _agora(),
+                                     codigo=codigo, motivo=_motivo(corpo, False)).estado.value
     except CodigoVencido:
         return JSONResponse({"erro": VENCIDO}, status_code=410)
-    estado = None
-    if conf.execucao_id is not None:
-        try:
-            estado = motor.responder(settings.demands_db, conf.execucao_id, resposta, ATOR, _agora()).estado.value
-        except TransicaoInvalida as exc:
-            conf_db.reabrir(codigo)
-            return JSONResponse({"erro": f"a execução não espera mais esta resposta ({exc})"}, status_code=409)
-        except Exception:
-            conf_db.reabrir(codigo)
-            raise
+    except TransicaoInvalida:
+        return JSONResponse({"erro": "esta ação já foi resolvida por outro caminho"}, status_code=410)
     if conf.demanda:
         Eventos(settings.demands_db).registrar(conf.demanda, "confirmacao.respondida", ATOR,
                                                {"tipo_confirmacao": "acao", "resposta": resposta})

@@ -14,7 +14,7 @@ from typing import Callable
 from core.avisos import AvisoFalhou, AvisoIncerto, texto_do_aviso
 from core.confirmacoes import Confirmacoes, versao
 from core.eventos import Eventos, confirmar_em, registrar_em
-from core.nucleo import banco
+from core.nucleo import banco, motor
 from core.nucleo.outbox import AVISO, NaoSaiu, Outbox, TalvezSaiu, enfileirar
 
 CONSUMIDOR = "despachante"
@@ -78,5 +78,8 @@ def processar(svc, eventos: Eventos, confirmacoes: Confirmacoes, enviar_aviso: C
     """Um ciclo: enfileira o que os eventos pedem e entrega o que está na outbox. Devolve os eventos tratados."""
     db_path = svc.db_path
     tratados = enfileirar_eventos(svc, eventos, confirmacoes, db_path, agora)
+    vencidas = motor.expirar_paradas(db_path, agora)
+    if vencidas:
+        relatar(f"{vencidas} execução(ões) parada(s) expirada(s): o pedido de ok venceu")
     Outbox(db_path).entregar({EFEITO: entregador(confirmacoes, enviar_aviso, link_base, agora)}, agora, relatar)
     return tratados

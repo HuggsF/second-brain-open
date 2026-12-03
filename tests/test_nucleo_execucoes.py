@@ -39,10 +39,10 @@ def test_tomar_respeita_o_lease(exs):
     ex = exs.tomar("a", T0)
     assert ex.id == id and ex.estado == Estado.EM_EXECUCAO and ex.dono == "a"
     assert exs.tomar("b", T0 + timedelta(minutes=1)) is None
-    tomada = exs.tomar("b", T0 + timedelta(minutes=6))
+    tomada = exs.tomar("b", T0 + timedelta(minutes=16))
     assert tomada.dono == "b"
     with pytest.raises(LeasePerdido):
-        exs.salvar(id, "a", {"x": 1}, T0 + timedelta(minutes=6))
+        exs.salvar(id, "a", {"x": 1}, T0 + timedelta(minutes=16))
 
 
 def test_tomar_filtra_por_tipo(exs):

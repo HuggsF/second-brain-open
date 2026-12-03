@@ -157,8 +157,8 @@ class PainelConfirmacaoTests(unittest.TestCase):
         from core.nucleo.execucoes import Estado, Execucoes
         eid, codigo = self._acao_parada()
         Execucoes(self.banco).mudar(eid, Estado.EXPIRADA, "sistema", datetime.now(timezone.utc))
-        self.assertEqual(self._responder({"resposta": "aprovada"}, codigo).status_code, 409)
-        self.assertEqual(self.client.get(self._url(codigo)).status_code, 200)  # link reaberto
+        self.assertEqual(self.client.get(self._url(codigo)).status_code, 410)
+        self.assertEqual(self._responder({"resposta": "aprovada"}, codigo).status_code, 410)
 
 
 if __name__ == "__main__":

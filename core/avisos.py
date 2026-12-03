@@ -67,11 +67,13 @@ def enviar(texto: str, cliente: httpx.Client | None = None, botao: tuple[str, st
         raise AvisoIncerto(f"Telegram não respondeu depois do pedido ({type(exc).__name__})") from None
     finally:
         cliente.close()
+    if resposta.status_code >= 500:  # um proxy no caminho pode ter entregado e quebrado depois
+        raise AvisoIncerto(f"Telegram respondeu {resposta.status_code}")
     if not 200 <= resposta.status_code < 300:
         raise AvisoFalhou(f"Telegram respondeu {resposta.status_code}")
     try:
         ok = resposta.json().get("ok") is True
     except ValueError:
         ok = False
-    if not ok:
-        raise AvisoFalhou("Telegram não confirmou o envio")
+    if not ok:  # 2xx sem "ok" legível: não dá para dizer que não saiu
+        raise AvisoIncerto("Telegram não confirmou o envio")

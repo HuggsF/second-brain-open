@@ -20,9 +20,9 @@ Telegram. E qualquer confirmação que o agente precisar pede ao mantenedor um t
   sem chave de idempotência, como o Telegram) ou `pelo_menos_uma` (destino que aceita a chave).
 - Reserva de orçamento: reserva a estimativa antes da chamada paga, liquida pelo custo real e devolve a sobra.
 - Broker: classes `PAID` (acima do limite automático escala; limite padrão 0) e `EXTERNAL_SEND` (sempre escala).
-- Confirmação genérica: `cli.py confirmar "texto"` grava uma aprovação do tipo `acao`, a outbox manda pelo
+- Confirmação genérica: `cli.py confirmacao pedir "texto" [--esperar S]` grava uma aprovação do tipo `acao`, a outbox manda pelo
   Telegram uma mensagem com botão para `/confirmar/<código>`, e a página mostra o texto com Confirmar e Recusar.
-  `cli.py confirmacao <id> [--esperar S]` diz a resposta.
+  `cli.py confirmacao ver <id>` diz a resposta (com `--esperar`, `pedir` sai 0 aprovada, 1 recusada, 2 sem resposta).
 - Portão: um teste derruba o processo (outro processo, `os._exit`) no meio de uma execução, e ela retoma sem
   repetir a chamada paga nem o efeito.
 
@@ -65,6 +65,21 @@ existentes de eventos, confirmações, despachante, avisos, política e painel.
 4. `reservas` (reservar acima do disponível recusa; liquidar devolve a sobra; registra custo).
 5. `motor` e o portão de queda em subprocesso.
 6. Despachante pela outbox e aviso com botão; testes da fatia 1 ajustados à nova semântica.
-7. Aprovação de ação: `pedir_acao`, painel, página, CLI `confirmar`/`confirmacao`.
+7. Aprovação de ação: `pedir_acao`, painel, página, CLI `confirmacao pedir`/`confirmacao ver`.
 8. Broker `PAID`/`EXTERNAL_SEND`.
 9. Suíte, build, revisão independente, auditoria na ficha, push da branch `feat/nucleo-transacional`.
+
+## Depois da revisão (2026-12-03)
+
+A revisão independente rejeitou a primeira versão. Corrigido na mesma branch: a resposta do link e a mudança da
+execução gravam numa transação só; pedido vencido expira a execução parada (varredura no ciclo do despachante);
+chamada paga que talvez tenha saído (queda, recusa depois de queda, erro no passo) fica `incerta` com o
+estimado como custo; aprovar um envio não tira o teto de orçamento; 5xx e 2xx sem `ok` do Telegram contam como
+incertos; lease de 15 minutos.
+
+Pendências declaradas:
+- O lease não é renovado durante o passo: um passo tem de acabar em 15 minutos (`shortcut:` em `execucoes.py`).
+- `PAID` confia na estimativa que vem nos argumentos e não acumula gasto por janela; a Fase 5 calcula a
+  estimativa do lado do agente, que é quem chama `decide`.
+- `Outbox.recuperar` supõe um entregador por banco: não rodar `despachante --uma-vez` com o serviço ligado.
+- `reservado()` não conta as `incerta`: o gasto incerto aparece no relatório, não no teto do dia.
