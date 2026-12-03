@@ -36,8 +36,7 @@ TRANSICOES: dict[Estado, frozenset[Estado]] = {
     E.CONCLUIDA: frozenset(), E.RECUSADA: frozenset(), E.EXPIRADA: frozenset(), E.FALHOU: frozenset(),
 }
 TERMINAIS = frozenset(e for e, saidas in TRANSICOES.items() if not saidas)
-# shortcut: lease fixo, sem renovação durante o passo; um passo (chamada paga incluída) tem de acabar antes
-# dele, senão outra instância toma a execução. Trocar por heartbeat se surgir passo mais longo que isso.
+# o motor renova o lease enquanto o passo roda (`renovar`); vencido, outra instância pode tomar
 LEASE = timedelta(minutes=15)
 
 
@@ -155,6 +154,17 @@ class Execucoes:
                           (json.dumps(checkpoint), _iso(agora + lease), _iso(agora), id))
                 if efeitos:
                     efeitos(c)
+        finally:
+            c.close()
+
+    def renovar(self, id: int, dono: str, agora: datetime, lease: timedelta = LEASE) -> None:
+        """Estende o lease de quem ainda o tem; LeasePerdido se é outro dono ou se já venceu."""
+        c = banco.conectar(self._db)
+        try:
+            with c:
+                c.execute("BEGIN IMMEDIATE")
+                self._conferir_dono(self._ler(c, id), dono, agora)
+                c.execute("UPDATE execucoes SET lease_ate = ? WHERE id = ?", (_iso(agora + lease), id))
         finally:
             c.close()
 

@@ -240,3 +240,51 @@ def test_resposta_do_link_e_da_execucao_gravam_juntas(tmp_path):
     assert Confirmacoes(db2).situacao(aid2)[0] == "aprovada"
     with pytest.raises(CodigoVencido):
         Confirmacoes(db2).abrir(codigo2, T0)
+
+
+def _agora_real():
+    return datetime.now(timezone.utc)
+
+
+def test_batida_mantem_o_lease_durante_passo_longo(tmp_path):
+    import time
+    db, lease = tmp_path / "d.db", timedelta(seconds=3)  # o lease é gravado em segundos
+    exs = Execucoes(db)
+    id = exs.criar("teste", _agora_real())
+    exs.tomar("dono", _agora_real(), lease=lease)
+    tomou = []
+
+    def lento(cp):
+        time.sleep(4.0)  # mais que um lease inteiro
+        tomou.append(Execucoes(db).tomar("outro", _agora_real(), lease=lease, id=id))
+        return motor.Resultado({"ok": 1})
+
+    fim = motor.rodar(db, id, "dono", [motor.Passo("p", lento)], 0.0, agora=_agora_real, lease=lease)
+    assert tomou == [None]
+    assert fim.estado == Estado.CONCLUIDA
+
+
+def test_renovar_recusa_outro_dono(tmp_path):
+    from core.nucleo.execucoes import LeasePerdido
+    exs = Execucoes(tmp_path / "d.db")
+    id = exs.criar("teste", T0)
+    exs.tomar("dono", T0)
+    with pytest.raises(LeasePerdido):
+        exs.renovar(id, "outro", T0)
+    exs.renovar(id, "dono", T0 + timedelta(minutes=1), lease=timedelta(minutes=30))
+    assert exs.ler(id).lease_ate.startswith("2026-12-03T12:31")
+
+
+def test_batida_para_quando_o_passo_levanta(tmp_path):
+    import threading
+    import time
+    db = tmp_path / "d.db"
+    exs = Execucoes(db)
+    id = exs.criar("teste", _agora_real())
+    exs.tomar("dono", _agora_real(), lease=timedelta(seconds=0.3))
+    antes = threading.active_count()
+    fim = motor.rodar(db, id, "dono", [motor.Passo("p", lambda cp: 1 / 0)], 0.0, agora=_agora_real,
+                      lease=timedelta(seconds=0.3))
+    time.sleep(0.2)
+    assert fim.estado == Estado.FALHOU
+    assert threading.active_count() == antes

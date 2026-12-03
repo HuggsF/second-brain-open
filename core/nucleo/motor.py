@@ -11,14 +11,16 @@ parado passa a valer acima do limite e, se parou por queda, a reserva aberta vir
 """
 from __future__ import annotations
 
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 from core.confirmacoes import Confirmacoes
 from core.nucleo import banco, outbox, reservas
-from core.nucleo.execucoes import Estado, Execucao, Execucoes, TransicaoInvalida
+from core.nucleo.execucoes import LEASE, Estado, Execucao, Execucoes, LeasePerdido, TransicaoInvalida
 
 
 @dataclass
@@ -142,9 +144,32 @@ def expirar_paradas(db_path: Path, agora: datetime) -> int:
     return n
 
 
+@contextmanager
+def _batida(exs: Execucoes, execucao_id: int, dono: str, agora: Callable[[], datetime],
+            lease: timedelta) -> Iterator[None]:
+    """Renova o lease a cada terço dele enquanto o passo roda; perdido, só para (o `salvar` seguinte recusa)."""
+    parar = threading.Event()
+
+    def bater():
+        while not parar.wait(lease.total_seconds() / 3):
+            try:
+                exs.renovar(execucao_id, dono, agora(), lease)
+            except LeasePerdido:
+                return
+
+    t = threading.Thread(target=bater, name=f"batida-{execucao_id}", daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        parar.set()
+        t.join()
+
+
 def rodar(db_path: Path, execucao_id: int, dono: str,
           passos: list[Passo] | Callable[[dict], Optional[Passo]], disponivel_usd: float | Callable[[], float],
-          agora: Callable[[], datetime] = _agora, gancho: Callable[[str], None] = lambda ponto: None) -> Execucao:
+          agora: Callable[[], datetime] = _agora, gancho: Callable[[str], None] = lambda ponto: None,
+          *, lease: timedelta = LEASE) -> Execucao:
     """Roda até concluir, parar para aprovação ou falhar. Quem chama já tomou a execução (lease em *dono*).
 
     O custo de cada passo pago fica em `reservas` (liquidada pelo real, incerta pelo estimado), na transação do
@@ -182,12 +207,13 @@ def rodar(db_path: Path, execucao_id: int, dono: str,
             limite = float("inf") if proximo.nome in ex.checkpoint.get("_sem_teto", []) else atual
             try:
                 exs.salvar(execucao_id, dono, ex.checkpoint, agora(), efeitos=lambda c: reservas.reservar(
-                    c, chave, proximo.estimativa_usd, limite, agora(), execucao_id))
+                    c, chave, proximo.estimativa_usd, limite, agora(), execucao_id), lease=lease)
             except reservas.OrcamentoInsuficiente as exc:
                 return _parar(exs, ex, dono, proximo, "orcamento", f"orçamento: {exc}", agora())
         gancho(f"antes:{proximo.nome}")
         try:
-            res = proximo.executar(dict(ex.checkpoint))
+            with _batida(exs, execucao_id, dono, agora, lease):
+                res = proximo.executar(dict(ex.checkpoint))
         except Exception as exc:
             def devolver(c):
                 if proximo.estimativa_usd > 0:  # o erro pode ter vindo depois da chamada paga
@@ -202,5 +228,5 @@ def rodar(db_path: Path, execucao_id: int, dono: str,
                 reservas.liquidar(c, chave, res.custo_real, agora())
             for i in res.intencoes:
                 outbox.enfileirar(c, i.efeito, f"{chave}{i.sufixo}", i.entrega, i.dados, agora(), execucao_id)
-        exs.salvar(execucao_id, dono, novo, agora(), efeitos=gravar)
+        exs.salvar(execucao_id, dono, novo, agora(), efeitos=gravar, lease=lease)
         gancho(f"gravado:{proximo.nome}")
