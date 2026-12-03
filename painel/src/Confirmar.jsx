@@ -24,7 +24,7 @@ export default function Confirmar({ codigo }) {
     api.confirmacao(codigo)
       .then((d) => {
         setDados(d);
-        setTrilha(d.triagem.trilha || d.triagem.trilha_sugerida || "");
+        if (d.triagem) setTrilha(d.triagem.trilha || d.triagem.trilha_sugerida || "");
       })
       .catch((e) => setErro(e.message));
   }, [codigo]);
@@ -42,6 +42,16 @@ export default function Confirmar({ codigo }) {
     }
   }
 
+  if (feito && dados?.tipo === "acao") {
+    return (
+      <main className="leitor confirmar">
+        <p className="carimbo-feito">{feito.resposta === "aprovada" ? "Aprovada" : "Recusada"}</p>
+        <h1>{feito.descricao}</h1>
+        {feito.execucao && <p>A execução agora está em <strong>{feito.execucao.replace("_", " ")}</strong>.</p>}
+        <p><a href="/">Abrir o painel</a></p>
+      </main>
+    );
+  }
   if (feito) {
     const d = feito.demanda;
     return (
@@ -59,6 +69,21 @@ export default function Confirmar({ codigo }) {
   }
   if (!dados) return <main className="leitor confirmar"><p className="carregando">Carregando…</p></main>;
 
+  if (dados.tipo === "acao") {
+    return (
+      <main className="leitor confirmar">
+        <p className="item-meta">Ação esperando você · vence em {new Date(dados.expira).toLocaleString("pt-BR")}</p>
+        <h1>{dados.demanda || `Execução ${dados.execucao_id ?? ""}`}</h1>
+        <p>{dados.descricao}</p>
+        {dados.custo > 0 && <p className="dica">Custo estimado: US$ {dados.custo.toFixed(4)}</p>}
+        {erro && <p className="aviso" role="alert">{erro}</p>}
+        <div className="acoes">
+          <button className="aprovar" disabled={ocupado} onClick={() => responder({ resposta: "aprovada" })}>Aprovar</button>
+          <button className="recusar" disabled={ocupado} onClick={() => responder({ resposta: "recusada" })}>Recusar</button>
+        </div>
+      </main>
+    );
+  }
   const { demanda: d, triagem: t } = dados;
   const escolhida = TRILHAS[trilha];
   const sugerida = t.trilha || t.trilha_sugerida || "";

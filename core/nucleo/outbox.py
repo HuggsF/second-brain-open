@@ -18,6 +18,7 @@ from typing import Callable, Optional
 from core.nucleo import banco
 
 ENTREGAS = ("no_maximo_uma", "pelo_menos_uma")
+AVISO = "aviso.telegram"  # efeito que o despachante entrega
 MAX_TENTATIVAS = 20
 
 

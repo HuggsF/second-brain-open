@@ -123,5 +123,43 @@ class PainelConfirmacaoTests(unittest.TestCase):
         self.assertEqual(self.client.post(self._url(), content="x").status_code, 415)
 
 
+    def _acao_parada(self):
+        from core.nucleo import motor
+        from core.nucleo.execucoes import Execucoes
+        agora = datetime.now(timezone.utc)
+        exs = Execucoes(self.banco)
+        eid = exs.criar("teste", agora, demanda=self.d.id)
+        exs.tomar("a", agora)
+        motor.rodar(self.banco, eid, "a", [motor.Passo("enviar", lambda cp: motor.Resultado(), pede_aprovacao=True,
+                                                       descricao="mandar o resumo ao fornecedor")], 1.0)
+        from core.nucleo.outbox import Outbox
+        aid = Outbox(self.banco).listar()[0].dados["aprovacao_id"]
+        return eid, self.cf.armar(aid, agora)
+
+    def test_acao_abre_e_aprovada_religa_a_execucao(self):
+        eid, codigo = self._acao_parada()
+        dados = self.client.get(self._url(codigo)).json()
+        self.assertEqual(dados["tipo"], "acao")
+        self.assertIn("mandar o resumo ao fornecedor", dados["descricao"])
+        self.assertEqual(dados["execucao_id"], eid)
+        self.assertEqual(self._responder({"resposta": "devolvida", "motivo": "x"}, codigo).status_code, 400)
+        r = self._responder({"resposta": "aprovada"}, codigo)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["execucao"], "em_execucao")
+        self.assertEqual(self._responder({"resposta": "aprovada"}, codigo).status_code, 410)
+
+    def test_acao_recusada_encerra(self):
+        eid, codigo = self._acao_parada()
+        r = self._responder({"resposta": "recusada"}, codigo)
+        self.assertEqual(r.json()["execucao"], "recusada")
+
+    def test_acao_cuja_execucao_ja_saiu_devolve_o_link(self):
+        from core.nucleo.execucoes import Estado, Execucoes
+        eid, codigo = self._acao_parada()
+        Execucoes(self.banco).mudar(eid, Estado.EXPIRADA, "sistema", datetime.now(timezone.utc))
+        self.assertEqual(self._responder({"resposta": "aprovada"}, codigo).status_code, 409)
+        self.assertEqual(self.client.get(self._url(codigo)).status_code, 200)  # link reaberto
+
+
 if __name__ == "__main__":
     unittest.main()

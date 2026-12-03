@@ -17,7 +17,7 @@ _TABELAS = (
     " demanda TEXT NOT NULL DEFAULT '', tipo TEXT NOT NULL, execucao_id INTEGER, evento_id INTEGER,"
     " versao TEXT NOT NULL DEFAULT '', efeito TEXT NOT NULL DEFAULT '', custo_reservado REAL NOT NULL DEFAULT 0,"
     " criada TEXT NOT NULL, expira TEXT NOT NULL, respondida_em TEXT, resposta TEXT,"
-    " motivo TEXT NOT NULL DEFAULT '', quem TEXT NOT NULL DEFAULT '')",
+    " motivo TEXT NOT NULL DEFAULT '', quem TEXT NOT NULL DEFAULT '', descricao TEXT NOT NULL DEFAULT '')",
     "CREATE TABLE IF NOT EXISTS execucoes (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL,"
     " demanda TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL, checkpoint TEXT NOT NULL DEFAULT '{}',"
     " dono TEXT NOT NULL DEFAULT '', lease_ate TEXT NOT NULL DEFAULT '', criada TEXT NOT NULL,"

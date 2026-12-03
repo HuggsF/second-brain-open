@@ -15,10 +15,10 @@ from core.avisos import AvisoFalhou, AvisoIncerto, texto_do_aviso
 from core.confirmacoes import Confirmacoes, versao
 from core.eventos import Eventos, confirmar_em, registrar_em
 from core.nucleo import banco
-from core.nucleo.outbox import NaoSaiu, Outbox, TalvezSaiu, enfileirar
+from core.nucleo.outbox import AVISO, NaoSaiu, Outbox, TalvezSaiu, enfileirar
 
 CONSUMIDOR = "despachante"
-EFEITO = "aviso.telegram"
+EFEITO = AVISO
 
 
 def _triagem_pendente(svc, demanda_id: str):

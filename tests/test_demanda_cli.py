@@ -480,3 +480,22 @@ class TestArtefato(Ambiente):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestConfirmacaoCli(Ambiente):
+    def test_pedir_grava_aviso_e_esperar_ve_a_resposta(self):
+        from core.confirmacoes import Confirmacoes
+        from core.nucleo.outbox import Outbox
+        r = self.rodar("confirmacao", "pedir", "Publicar a fase 4 no VPS?")
+        self.assertEqual(r.exit_code, 0, r.output)
+        (it,) = Outbox(settings.demands_db).listar()
+        self.assertEqual((it.efeito, it.dados["modelo"]), ("aviso.telegram", "acao"))
+        aid = it.dados["aprovacao_id"]
+        self.assertIn("aberto", self.rodar("confirmacao", "ver", str(aid)).output)
+        self.assertEqual(self.rodar("confirmacao", "pedir", "Outra coisa", "--esperar", "1").exit_code, 2)
+        cf = Confirmacoes(settings.demands_db)
+        from datetime import datetime, timezone
+        codigo = cf.armar(aid, datetime.now(timezone.utc))
+        cf.responder(codigo, "aprovada", "", datetime.now(timezone.utc))
+        self.assertIn("aprovada", self.rodar("confirmacao", "ver", str(aid)).output)
+        self.assertEqual(self.rodar("confirmacao", "ver", "999").exit_code, 1)

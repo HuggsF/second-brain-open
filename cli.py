@@ -1162,6 +1162,59 @@ def despachante_cmd(uma_vez, intervalo):
         time.sleep(intervalo)
 
 
+@cli.group("confirmacao")
+def confirmacao_grupo():
+    """Pedidos de ok ao mantenedor, entregues pelo despachante no Telegram com botão de link."""
+
+
+@confirmacao_grupo.command("pedir")
+@click.argument("descricao")
+@click.option("--demanda", default="", help="Demanda a que o pedido se refere")
+@click.option("--esperar", default=0, type=click.IntRange(0, 172800), help="Segundos esperando a resposta (0: não espera)")
+def confirmacao_pedir(descricao, demanda, esperar):
+    """Grava o pedido e a intenção do aviso. Com --esperar: sai 0 aprovada, 1 recusada, 2 sem resposta."""
+    import time
+    from datetime import datetime, timezone
+    from core.confirmacoes import Confirmacoes
+    from core.nucleo import banco, outbox
+    agora = datetime.now(timezone.utc)
+    cf = Confirmacoes(settings.demands_db)
+    c = banco.conectar(settings.demands_db)
+    try:
+        with c:
+            c.execute("BEGIN IMMEDIATE")
+            aid = Confirmacoes.pedir_acao(c, descricao, agora, demanda=demanda, efeito="cli")
+            outbox.enfileirar(c, outbox.AVISO, f"aprovacao:{aid}", "no_maximo_uma",
+                              {"aprovacao_id": aid, "modelo": "acao", "demanda": demanda or f"PED-{aid}",
+                               "titulo": descricao[:200], "trilha": ""}, agora)
+    finally:
+        c.close()
+    click.echo(f"pedido {aid} gravado; o despachante manda o aviso")
+    fim = time.monotonic() + esperar
+    while esperar:
+        resposta, _ = cf.situacao(aid)
+        if resposta:
+            click.echo(f"pedido {aid}: {resposta}")
+            raise SystemExit(0 if resposta == "aprovada" else 1)
+        if time.monotonic() >= fim:
+            click.echo(f"pedido {aid}: sem resposta em {esperar}s")
+            raise SystemExit(2)
+        time.sleep(min(5, max(0.1, fim - time.monotonic())))
+
+
+@confirmacao_grupo.command("ver")
+@click.argument("id", type=int)
+def confirmacao_ver(id):
+    """Mostra a resposta de um pedido (ou 'aberto')."""
+    from core.confirmacoes import Confirmacoes
+    try:
+        resposta, expira = Confirmacoes(settings.demands_db).situacao(id)
+    except KeyError:
+        click.echo(f"pedido {id} não existe")
+        raise SystemExit(1)
+    click.echo(f"pedido {id}: {resposta or 'aberto'} (vence {expira})")
+
+
 @cli.group("ficha")
 def ficha_grupo():
     """Fichas de projeto: documentação mínima, auditorias por etapa e processos."""

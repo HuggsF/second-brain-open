@@ -16,7 +16,7 @@ from pathlib import Path
 from core.nucleo import banco
 
 VALIDADE = timedelta(hours=48)
-RESPOSTAS = ("aprovada", "devolvida")
+RESPOSTAS = ("aprovada", "devolvida", "recusada")
 _FORMATO = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 
 
@@ -39,6 +39,10 @@ class Confirmacao:
     respondida_em: str | None
     resposta: str | None
     motivo: str
+    id: int = 0
+    execucao_id: int | None = None
+    descricao: str = ""
+    custo_reservado: float = 0.0
 
 
 def _hash(codigo: str) -> str:
@@ -89,6 +93,27 @@ class Confirmacoes:
                         (demanda, tipo, evento_id, versao, _iso(agora), _iso(agora + VALIDADE), execucao_id, efeito))
         return int(cur.lastrowid)
 
+    @staticmethod
+    def pedir_acao(c: sqlite3.Connection, descricao: str, agora: datetime, execucao_id: int | None = None,
+                   demanda: str = "", efeito: str = "", custo: float = 0.0) -> int:
+        """Pedido de ok para uma ação (passo pago, envio externo, retomada depois de queda)."""
+        descricao = (descricao or "").strip()[:500]
+        if not descricao:
+            raise ValueError("o pedido precisa dizer o que será feito")
+        cur = c.execute("INSERT INTO aprovacoes (demanda, tipo, execucao_id, versao, efeito, custo_reservado, criada,"
+                        " expira, descricao) VALUES (?, 'acao', ?, ?, ?, ?, ?, ?, ?)",
+                        (demanda, execucao_id, versao(descricao), efeito, custo, _iso(agora), _iso(agora + VALIDADE),
+                         descricao))
+        return int(cur.lastrowid)
+
+    def situacao(self, id: int) -> tuple[str | None, str]:
+        """(resposta, expira) de um pedido, por id; resposta None enquanto ninguém respondeu."""
+        with self._conectar() as c:
+            linha = c.execute("SELECT resposta, expira FROM aprovacoes WHERE id = ?", (id,)).fetchone()
+        if linha is None:
+            raise KeyError(id)
+        return linha[0], linha[1]
+
     def armar(self, id: int, agora: datetime) -> str:
         """Gera o código de um pedido ainda sem link; um código por pedido."""
         codigo = novo_codigo()
@@ -105,8 +130,9 @@ class Confirmacoes:
             c.execute("UPDATE aprovacoes SET codigo_hash = NULL WHERE id = ? AND respondida_em IS NULL", (id,))
 
     def _ler(self, c: sqlite3.Connection, h: str) -> Confirmacao:
-        linha = c.execute("SELECT demanda, tipo, evento_id, versao, criada, expira, respondida_em, resposta, motivo"
-                          " FROM aprovacoes WHERE codigo_hash = ?", (h,)).fetchone()
+        linha = c.execute("SELECT demanda, tipo, evento_id, versao, criada, expira, respondida_em, resposta, motivo,"
+                          " id, execucao_id, descricao, custo_reservado FROM aprovacoes WHERE codigo_hash = ?",
+                          (h,)).fetchone()
         if linha is None:
             raise CodigoInvalido()
         return Confirmacao(*linha)

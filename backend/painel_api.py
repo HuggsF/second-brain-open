@@ -30,6 +30,8 @@ from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
 from core.docs_registry import DocsRegistryError
 from core.confirmacoes import CodigoInvalido, CodigoVencido, Confirmacoes, versao
+from core.nucleo import motor
+from core.nucleo.execucoes import TransicaoInvalida
 from core.eventos import Eventos
 from core.triagem import PROXIMA_FASE, Trilha, aprovar_triagem
 from core.vault_docs import DocError, resolve_relative
@@ -458,6 +460,8 @@ def _abrir_confirmacao(codigo: str):
         return JSONResponse({"erro": "link desconhecido"}, status_code=404)
     except CodigoVencido:
         return JSONResponse({"erro": VENCIDO}, status_code=410)
+    if conf.tipo == "acao":
+        return conf_db, conf, None, None, None
     svc = _servico()
     d = svc.get_demand(conf.demanda)
     triagem = (d.artefacts or {}).get("triagem") if d else None
@@ -474,6 +478,9 @@ async def confirmacao(request: Request) -> JSONResponse:
     if isinstance(aberta, JSONResponse):
         return aberta
     _, conf, svc, d, triagem = aberta
+    if conf.tipo == "acao":
+        return JSONResponse({"tipo": "acao", "descricao": conf.descricao, "demanda": conf.demanda,
+                             "execucao_id": conf.execucao_id, "custo": conf.custo_reservado, "expira": conf.expira})
     return JSONResponse({"tipo": conf.tipo, "demanda": _cartao(d), "triagem": triagem,
                          "caminho": _caminho(svc, d), "expira": conf.expira})
 
@@ -488,6 +495,8 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
         return aberta
     conf_db, conf, svc, d, triagem = aberta
     resposta = corpo.get("resposta")
+    if conf.tipo == "acao":
+        return _responder_acao(conf_db, conf, codigo, resposta, corpo)
     eventos = Eventos(settings.demands_db)
     try:
         if resposta == "devolvida":
@@ -531,6 +540,30 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
             # a aprovação vale; a mudança de fase fica para o quadro, com o que falta à vista
             aviso = f"triagem aprovada, mas a demanda ficou em Entrada: {exc}"
     return JSONResponse({"resposta": "aprovada", "demanda": _detalhe(svc, svc.get_demand(d.id)), "aviso": aviso})
+
+
+def _responder_acao(conf_db, conf, codigo: str, resposta, corpo) -> JSONResponse:
+    """Ok (ou não) para uma ação; com execução, a resposta religa ou encerra a execução parada."""
+    if resposta not in ("aprovada", "recusada"):
+        return JSONResponse({"erro": "resposta deve ser aprovada ou recusada"}, status_code=400)
+    try:
+        conf_db.responder(codigo, resposta, _motivo(corpo, False), _agora())
+    except CodigoVencido:
+        return JSONResponse({"erro": VENCIDO}, status_code=410)
+    estado = None
+    if conf.execucao_id is not None:
+        try:
+            estado = motor.responder(settings.demands_db, conf.execucao_id, resposta, ATOR, _agora()).estado.value
+        except TransicaoInvalida as exc:
+            conf_db.reabrir(codigo)
+            return JSONResponse({"erro": f"a execução não espera mais esta resposta ({exc})"}, status_code=409)
+        except Exception:
+            conf_db.reabrir(codigo)
+            raise
+    if conf.demanda:
+        Eventos(settings.demands_db).registrar(conf.demanda, "confirmacao.respondida", ATOR,
+                                               {"tipo_confirmacao": "acao", "resposta": resposta})
+    return JSONResponse({"resposta": resposta, "descricao": conf.descricao, "execucao": estado})
 
 
 async def nao_encontrada(request: Request) -> JSONResponse:

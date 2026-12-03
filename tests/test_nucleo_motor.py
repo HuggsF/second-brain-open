@@ -83,7 +83,18 @@ def test_queda_entre_a_chamada_e_o_checkpoint_para_e_pede_aprovacao(tmp_path):
     assert ex.estado == Estado.AGUARDANDO_APROVACAO
     assert "pode ter acontecido" in ex.motivo
     assert contador == [] and chamadas.read_text().count("paga") == 1
-    assert Outbox(db).listar() == []  # o efeito do passo perdido não sai
+    # o efeito do passo perdido não sai; só o pedido de ok ao mantenedor
+    assert [i.efeito for i in Outbox(db).listar()] == ["aviso.telegram"]
+    # o mantenedor aprova: o passo roda de novo, a reserva antiga fica como incerta
+    agora = datetime.now(timezone.utc) + timedelta(minutes=20)
+    motor.responder(db, id, "aprovada", "hugo", agora)
+    assert Execucoes(db).tomar("outro", agora, id=id) is not None
+    fim = motor.rodar(db, id, "outro", [motor.Passo("preparar", lambda cp: motor.Resultado()),
+                                        motor.Passo("pagar", lambda cp: motor.Resultado({"resposta": 1}, 0.01),
+                                                    estimativa_usd=0.05),
+                                        motor.Passo("fechar", lambda cp: motor.Resultado())], 1.0, agora=lambda: agora)
+    assert fim.estado == Estado.CONCLUIDA
+    assert Reservas(db).status(f"exec:{id}:pagar") == "liquidada"
 
 
 def test_queda_antes_da_chamada_ainda_assim_nao_repete(tmp_path):
@@ -123,3 +134,43 @@ def test_passo_que_falha_devolve_a_reserva(tmp_path):
     ex = motor.rodar(db, id, "a", [motor.Passo("p", quebra, estimativa_usd=0.1)], 1.0, agora=lambda: T0)
     assert ex.estado == Estado.FALHOU
     assert Reservas(db).status(f"exec:{id}:p") == "devolvida"
+
+
+def _parada(tmp_path, passos):
+    db = tmp_path / "d.db"
+    exs = Execucoes(db)
+    id = exs.criar("teste", T0, demanda="DEM-9")
+    exs.tomar("a", T0)
+    return db, id, motor.rodar(db, id, "a", passos, 1.0, agora=lambda: T0)
+
+
+def test_envio_externo_para_ate_o_ok_e_depois_conclui(tmp_path):
+    enviados = []
+    passos = [motor.Passo("enviar", lambda cp: enviados.append(1) or motor.Resultado(), pede_aprovacao=True,
+                          descricao="mandar o e-mail ao fornecedor")]
+    db, id, ex = _parada(tmp_path, passos)
+    assert ex.estado == Estado.AGUARDANDO_APROVACAO and enviados == []
+    (it,) = Outbox(db).listar()
+    assert it.dados["modelo"] == "acao" and it.dados["demanda"] == "DEM-9"
+    assert "mandar o e-mail ao fornecedor" in it.dados["titulo"]
+    motor.responder(db, id, "aprovada", "hugo", T0)
+    Execucoes(db).tomar("b", T0, id=id)
+    assert motor.rodar(db, id, "b", passos, 1.0, agora=lambda: T0).estado == Estado.CONCLUIDA
+    assert enviados == [1]
+
+
+def test_recusa_encerra_e_devolve(tmp_path):
+    passos = [motor.Passo("caro", lambda cp: motor.Resultado(), estimativa_usd=2.0)]
+    db, id, ex = _parada(tmp_path, passos)
+    assert motor.responder(db, id, "recusada", "hugo", T0).estado == Estado.RECUSADA
+    with pytest.raises(Exception):
+        motor.responder(db, id, "aprovada", "hugo", T0)
+
+
+def test_aprovar_orcamento_libera_o_passo(tmp_path):
+    passos = [motor.Passo("caro", lambda cp: motor.Resultado(custo_real=1.5), estimativa_usd=2.0)]
+    db, id, ex = _parada(tmp_path, passos)
+    motor.responder(db, id, "aprovada", "hugo", T0)
+    Execucoes(db).tomar("b", T0, id=id)
+    assert motor.rodar(db, id, "b", passos, 1.0, agora=lambda: T0).estado == Estado.CONCLUIDA
+    assert Reservas(db).status(f"exec:{id}:caro") == "liquidada"
