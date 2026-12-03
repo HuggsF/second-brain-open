@@ -102,14 +102,21 @@ quem decide é o portão em código e a política, que são testáveis.
 
 ### Camada 2: descoberta
 
-- Timer de hora em hora (`huggsos-descoberta`). Fontes: recorrência de notas, falhas de entrega e de passos,
-  demandas paradas há mais de N dias, métricas abaixo do portão.
+- Timer de hora em hora, aos 20 min (`huggsos-descoberta`, `cli.py descoberta rodar`; `descoberta sinais` só
+  lista). Fontes em `core/descoberta.py`, nesta ordem:
+  - `gatilho_banco`: o gatilho do banco (seção do banco);
+  - `falhas_de_entrega`: 3 ou mais linhas da `outbox` em `falhou` no mesmo efeito, em 7 dias;
+  - `falhas_de_passos`: o mesmo para `execucoes` em `falhou`, por tipo;
+  - `demandas_paradas`: demanda em spike, spec, dev, review ou blocked há mais de 7 dias.
+- A recorrência de notas fica fora: `core/recorrencia.py` já a propõe ao inbox, e duas fontes dariam duas
+  propostas para o mesmo assunto. Métricas abaixo do portão ficam para quando houver portão medido.
 - Cada sinal vira uma proposta de demanda com:
   - `origem`;
   - `evidencia` (caminho ou consulta);
   - `criterio_sucesso` (métrica, linha de base, alvo);
   - uma chave de deduplicação `(origem, assunto)`.
-- Uma chave já aberta, ou recusada nos últimos 30 dias, não abre outra proposta.
+- Uma chave já aberta, ou recusada ou resolvida nos últimos 30 dias, não abre outra proposta (tabela
+  `descobertas`). A demanda abre em intake sem triagem, e a política só avalia demanda triada.
 - Máximo de 3 propostas novas por dia.
 
 ### Camada 3: decisão (política de autonomia)
@@ -240,6 +247,10 @@ Os dois números entram no digest.
 - mais de um processo do orquestrador ou do executor gravando ao mesmo tempo (limite de demandas em
   andamento acima de 2);
 - o banco precisar ser lido ou gravado de outra máquina.
+
+Só o primeiro é medido e aberto pela descoberta (`gatilho_banco`: algum dia dos últimos 7 com mais de 5
+bloqueios na tabela `travas`, somando os serviços). Os outros ficam fora: "1% das escritas" não tem
+denominador medido; "mais de 2 em andamento" é uma constante da política; "acesso remoto" é decisão humana.
 
 **Quando disparar.** A descoberta abre a demanda sozinha, com os números como evidência. A demanda vai ao
 mantenedor (T3: banco e arquitetura), não à política. O PostgreSQL só escuta em socket Unix ou loopback,
