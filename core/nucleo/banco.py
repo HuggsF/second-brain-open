@@ -46,6 +46,8 @@ _TABELAS = (
     "CREATE TABLE IF NOT EXISTS evidencias (id INTEGER PRIMARY KEY AUTOINCREMENT, demanda TEXT NOT NULL,"
     " fase TEXT NOT NULL, quando TEXT NOT NULL, dono TEXT NOT NULL, passa INTEGER NOT NULL, motivos TEXT NOT NULL,"
     " dados TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS envios_dono (agente TEXT NOT NULL, quando TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS orquestrador_espera (demanda TEXT PRIMARY KEY, motivo TEXT NOT NULL, quando TEXT NOT NULL)",
 )
 _INDICES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS eventos_externo ON eventos (fonte, id_externo) WHERE id_externo IS NOT NULL",
