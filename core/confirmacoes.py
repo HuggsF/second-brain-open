@@ -74,7 +74,7 @@ class Confirmacoes:
     @contextmanager
     def _conectar(self) -> Iterator[sqlite3.Connection]:
         """Uma transação numa conexão que fecha ao sair: o `with` do sqlite3 só confirma, não fecha."""
-        c = sqlite3.connect(str(self._db))
+        c = sqlite3.connect(str(self._db), timeout=10)
         try:
             c.execute("PRAGMA journal_mode=WAL")
             with c:

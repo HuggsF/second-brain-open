@@ -19,6 +19,13 @@ class ConfirmacoesTests(unittest.TestCase):
         self.cf = Confirmacoes(self.banco)
         self.codigo = self.cf.pedir("DEM-001", "triagem", 7, "versao-a", AGORA)
 
+    def test_conexao_espera_o_banco_ocupado(self):
+        argumentos, conectar = [], sqlite3.connect
+        with mock.patch("core.confirmacoes.sqlite3.connect", lambda *a, **k: argumentos.append(k) or conectar(*a, **k)):
+            self.cf.aberto("DEM-001", "triagem", "versao-a", AGORA)
+        self.assertTrue(argumentos)
+        self.assertTrue(all(k.get("timeout") == 10 for k in argumentos))
+
     def test_cada_chamada_fecha_a_conexao(self):
         abertas, conectar = [], sqlite3.connect
         with mock.patch("core.confirmacoes.sqlite3.connect", lambda *a, **k: abertas.append(conectar(*a, **k)) or abertas[-1]):

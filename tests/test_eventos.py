@@ -14,6 +14,13 @@ class EventosTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.ev = Eventos(Path(tmp.name) / "demands.db")
 
+    def test_conexao_espera_o_banco_ocupado(self):
+        argumentos, conectar = [], sqlite3.connect
+        with mock.patch("core.eventos.sqlite3.connect", lambda *a, **k: argumentos.append(k) or conectar(*a, **k)):
+            self.ev.registrar("DEM-001", "fase.mudou", "cli")
+        self.assertTrue(argumentos)
+        self.assertTrue(all(k.get("timeout") == 10 for k in argumentos))
+
     def test_cada_chamada_fecha_a_conexao(self):
         # o despachante chama pendentes a cada 15 s; conexão que fica aberta esgota os arquivos do processo em ~2h
         abertas, conectar = [], sqlite3.connect
