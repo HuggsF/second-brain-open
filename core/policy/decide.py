@@ -6,7 +6,7 @@ from core.policy.identity import parse_identity
 from core.policy.verdict import Decision, Reason, Verdict
 
 
-def _decide(identity: object, tool: object, args: object) -> Verdict:
+def _decide(identity: object, tool: object, args: object, limite_automatico_usd: float = 0.0) -> Verdict:
     parsed = parse_identity(identity)
     if parsed is None:
         return Verdict(Decision.DENY, Reason.bad_identity)
@@ -36,11 +36,21 @@ def _decide(identity: object, tool: object, args: object) -> Verdict:
         return Verdict(Decision.APPROVE, Reason.write_local_traced)
     if tool_class is ToolClass.PROD_READ:
         return Verdict(Decision.ESCALATE, Reason.prod_read_needs_human)
+    if tool_class is ToolClass.PAID:
+        custo = args.get("custo_estimado_usd") if isinstance(args, dict) else None
+        if isinstance(custo, bool) or not isinstance(custo, (int, float)) or not 0 <= custo < float("inf"):
+            return Verdict(Decision.DENY, Reason.malformed_args, "custo_estimado_usd deve ser número >= 0")
+        if limite_automatico_usd > 0 and custo <= limite_automatico_usd:
+            return Verdict(Decision.APPROVE, Reason.paid_within_limit, f"{custo:.4f} <= {limite_automatico_usd:.4f}")
+        return Verdict(Decision.ESCALATE, Reason.paid_needs_human, f"estimado {custo:.4f}")
+    if tool_class is ToolClass.EXTERNAL_SEND:
+        return Verdict(Decision.ESCALATE, Reason.external_send_needs_human)
     return Verdict(Decision.DENY, Reason.prod_mutating_never_auto)
 
 
-def decide(identity: object, tool: object, args: object) -> Verdict:
+def decide(identity: object, tool: object, args: object, limite_automatico_usd: float = 0.0) -> Verdict:
+    """*limite_automatico_usd*: até quanto uma chamada PAID passa sem o mantenedor (0: nenhuma passa)."""
     try:
-        return _decide(identity, tool, args)
+        return _decide(identity, tool, args, limite_automatico_usd)
     except Exception as exc:  # a política nunca levanta
         return Verdict(Decision.DENY, Reason.policy_error, type(exc).__name__)

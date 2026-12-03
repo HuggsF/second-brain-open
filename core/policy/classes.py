@@ -8,6 +8,8 @@ class ToolClass(str, Enum):
     WRITE_LOCAL = "WRITE_LOCAL"
     PROD_READ = "PROD_READ"
     PROD_MUTATING = "PROD_MUTATING"
+    PAID = "PAID"  # chamada paga: automática só até o limite; acima, o mantenedor decide
+    EXTERNAL_SEND = "EXTERNAL_SEND"  # mensagem que sai para fora: sempre pede o ok
 
 
 TOOL_CLASSES: Dict[str, ToolClass] = {
