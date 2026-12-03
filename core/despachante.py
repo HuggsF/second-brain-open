@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Callable
 
 from core.agente.servico import EFEITO_MENSAGEM
+from core.briefing import EFEITO_BRIEFING, EFEITO_TEXTO
 from core.avisos import MODELOS, AvisoFalhou, AvisoIncerto, texto_do_aviso
 from core.confirmacoes import Confirmacoes, versao
 from core.eventos import Eventos, confirmar_em, registrar_em
@@ -87,6 +88,42 @@ def entregador_de_mensagem(enviar_aviso: Callable):
     return entregar
 
 
+def entregador_de_texto(enviar_aviso: Callable, limite: int = 3500):
+    """Texto montado pelos modelos do sistema (relatório semanal): sai como está."""
+    def entregar(it) -> None:
+        try:
+            enviar_aviso(str(it.dados.get("texto") or "")[:limite])
+        except AvisoFalhou as exc:
+            raise NaoSaiu(str(exc)) from None
+        except AvisoIncerto as exc:
+            raise TalvezSaiu(str(exc)) from None
+    return entregar
+
+
+def entregador_de_briefing(confirmacoes: Confirmacoes, enviar_aviso: Callable, link_base: str, agora: datetime):
+    """Briefing do dia com o link de avaliação, cujo código nasce aqui (como no aviso de triagem)."""
+    def entregar(it) -> None:
+        dd = it.dados
+        texto = str(dd.get("texto") or "")[:3500]
+        botao = None
+        if dd.get("itens"):
+            try:
+                codigo = confirmacoes.armar(dd["aprovacao_id"], agora)
+            except Exception as exc:
+                raise NaoSaiu(f"briefing sem link possível ({type(exc).__name__})") from None
+            link = f"{link_base.rstrip('/')}/confirmar/{codigo}"
+            texto, botao = f"{texto}\n\nAvaliar: {link}", ("Avaliar o briefing", link)
+        try:
+            enviar_aviso(texto, botao=botao) if botao else enviar_aviso(texto)
+        except AvisoFalhou as exc:
+            if botao:
+                confirmacoes.desarmar(dd["aprovacao_id"])
+            raise NaoSaiu(str(exc)) from None
+        except AvisoIncerto as exc:
+            raise TalvezSaiu(str(exc)) from None
+    return entregar
+
+
 def processar(svc, eventos: Eventos, confirmacoes: Confirmacoes, enviar_aviso: Callable, link_base: str,
               agora: datetime, relatar: Callable[[str], None] = lambda m: None) -> int:
     """Um ciclo: enfileira o que os eventos pedem e entrega o que está na outbox. Devolve os eventos tratados."""
@@ -96,5 +133,7 @@ def processar(svc, eventos: Eventos, confirmacoes: Confirmacoes, enviar_aviso: C
     if vencidas:
         relatar(f"{vencidas} execução(ões) parada(s) expirada(s): o pedido de ok venceu")
     Outbox(db_path).entregar({EFEITO: entregador(confirmacoes, enviar_aviso, link_base, agora),
-                              EFEITO_MENSAGEM: entregador_de_mensagem(enviar_aviso)}, agora, relatar)
+                              EFEITO_MENSAGEM: entregador_de_mensagem(enviar_aviso),
+                              EFEITO_BRIEFING: entregador_de_briefing(confirmacoes, enviar_aviso, link_base, agora),
+                              EFEITO_TEXTO: entregador_de_texto(enviar_aviso)}, agora, relatar)
     return tratados

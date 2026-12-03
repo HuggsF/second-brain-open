@@ -30,6 +30,7 @@ from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
 from core.docs_registry import DocsRegistryError
 from core.confirmacoes import CodigoInvalido, CodigoVencido, Confirmacoes, versao
+from core import briefing
 from core.nucleo import motor
 from core.nucleo.execucoes import Estado, Execucoes, TransicaoInvalida
 from core.eventos import Eventos
@@ -460,6 +461,8 @@ def _abrir_confirmacao(codigo: str):
         return JSONResponse({"erro": "link desconhecido"}, status_code=404)
     except CodigoVencido:
         return JSONResponse({"erro": VENCIDO}, status_code=410)
+    if conf.tipo == "briefing":
+        return conf_db, conf, None, None, None
     if conf.tipo == "acao":
         if conf.execucao_id is not None:
             try:
@@ -485,6 +488,9 @@ async def confirmacao(request: Request) -> JSONResponse:
     if isinstance(aberta, JSONResponse):
         return aberta
     _, conf, svc, d, triagem = aberta
+    if conf.tipo == "briefing":
+        return JSONResponse({"tipo": "briefing", "descricao": conf.descricao, "expira": conf.expira,
+                             "itens": briefing.itens_avaliaveis(settings.demands_db, conf.id)})
     if conf.tipo == "acao":
         pendente = None
         if conf.execucao_id is not None:  # o que será feito, inteiro, para o ok cobrir tudo o que sai
@@ -508,6 +514,17 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
         return aberta
     conf_db, conf, svc, d, triagem = aberta
     resposta = corpo.get("resposta")
+    if conf.tipo == "briefing":
+        notas = corpo.get("notas")
+        if not isinstance(notas, dict):
+            return JSONResponse({"erro": "envie a nota de cada item"}, status_code=400)
+        try:
+            n = briefing.avaliar(settings.demands_db, codigo, notas, _agora())
+        except CodigoVencido:
+            return JSONResponse({"erro": VENCIDO}, status_code=410)
+        except ValueError as exc:
+            return JSONResponse({"erro": str(exc)}, status_code=400)
+        return JSONResponse({"resposta": "avaliada", "avaliados": n})
     if conf.tipo == "acao":
         return _responder_acao(conf_db, conf, codigo, resposta, corpo)
     eventos = Eventos(settings.demands_db)

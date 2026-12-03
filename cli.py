@@ -1249,6 +1249,56 @@ def agente_rodar(uma_vez, intervalo):
         time.sleep(intervalo)
 
 
+@cli.group("briefing")
+def briefing_grupo():
+    """Briefing diário (até 5 itens) e relatório semanal pelo Telegram (Fase 6)."""
+
+
+@briefing_grupo.command("enviar")
+def briefing_enviar():
+    """Enfileira o briefing de hoje; rodar de novo no mesmo dia não manda outro."""
+    from datetime import datetime, timezone
+    from core import briefing
+    svc, _ = _servico_demandas()
+    aid = briefing.enfileirar_briefing(settings.demands_db, svc, datetime.now(timezone.utc))
+    click.echo("briefing de hoje já tinha saído" if aid is None else f"briefing enfileirado (avaliação {aid})")
+
+
+@briefing_grupo.command("ver")
+def briefing_ver():
+    """Mostra o briefing que sairia agora, sem enviar."""
+    from datetime import datetime, timezone
+    from core import briefing
+    svc, _ = _servico_demandas()
+    agora = datetime.now(timezone.utc)
+    click.echo(briefing.texto_do_briefing(briefing.itens(settings.demands_db, svc, agora)[:briefing.MAX_ITENS], agora))
+
+
+@briefing_grupo.command("semanal")
+def briefing_semanal():
+    """Enfileira o relatório da semana; uma vez por semana."""
+    from datetime import datetime, timezone
+    from core import briefing
+    ok = briefing.enfileirar_relatorio(settings.demands_db, datetime.now(timezone.utc))
+    click.echo("relatório enfileirado" if ok else "o relatório desta semana já tinha saído")
+
+
+@briefing_grupo.command("concordancia")
+@click.option("--dias", default=30, show_default=True, type=click.IntRange(1, 365))
+@click.option("--minimo", default=0.8, show_default=True, type=float, help="Sai 1 abaixo disto")
+def briefing_concordancia(dias, minimo):
+    """Itens do briefing avaliados como úteis; o portão da Fase 6 é 80% em um mês."""
+    from datetime import datetime, timezone
+    from core import briefing
+    uteis, total = briefing.concordancia(settings.demands_db, datetime.now(timezone.utc), dias)
+    if not total:
+        click.echo(f"nenhum item avaliado nos últimos {dias} dias")
+        raise SystemExit(2)
+    click.echo(f"{uteis} de {total} itens úteis ({uteis / total:.0%}) nos últimos {dias} dias; mínimo {minimo:.0%}")
+    if uteis / total < minimo:
+        raise SystemExit(1)
+
+
 @confirmacao_grupo.command("ver")
 @click.argument("id", type=int)
 def confirmacao_ver(id):
