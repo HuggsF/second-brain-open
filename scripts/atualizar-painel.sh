@@ -183,7 +183,47 @@ WantedBy=timers.target
 EOF
   done
 fi
+# Agente ReAct (Fase 5) com o modelo local do Ollama, que roda só em 127.0.0.1:11434 (contêiner `ollama`).
+# Sem o contêiner não há modelo, então a unit só é instalada quando ele existe.
+AGENTE=0
+if [ -f "$DESPACHANTE_ENV" ] && docker inspect ollama >/dev/null 2>&1; then
+  AGENTE=1
+  cat > /etc/systemd/system/huggsos-agente.service <<EOF
+[Unit]
+Description=HuggsOS - agente ReAct (modelo local)
+After=network.target docker.service huggsos-despachante.service
+
+[Service]
+User=$DONO
+Group=$DONO
+WorkingDirectory=$APP
+Environment=BRAIN_VAULT_DIR=$BASE/vault
+Environment=BRAIN_PROFILES_DIR=$BASE/perfis
+Environment=BRAIN_PROFILE=pessoal
+Environment=BRAIN_INDEX_PATH=$RUNTIME/indice-busca.db
+Environment=BRAIN_FICHAS_DIR=$FICHAS
+Environment=BRAIN_DEMANDS_DB=$BANCO
+Environment=OLLAMA_URL=http://127.0.0.1:11434
+Environment=PYTHONUNBUFFERED=1
+UMask=0007
+ExecStart=$VENV/bin/python $APP/cli.py agente rodar
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=$BASE
+
+[Install]
+WantedBy=multi-user.target
+EOF
+fi
 systemctl daemon-reload
+if [ "$AGENTE" = 1 ]; then
+  systemctl enable --quiet huggsos-agente
+  systemctl restart huggsos-agente
+fi
 if [ -f "$DESPACHANTE_ENV" ]; then
   systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer
 fi
@@ -228,6 +268,10 @@ fi
 if [ -f "$DESPACHANTE_ENV" ]; then
   printf '%-16s %s\n' huggsos-despachante "$(systemctl is-active huggsos-despachante || true)"
   [ "$(systemctl is-active huggsos-despachante || true)" = active ] || falhou=1
+fi
+if [ "$AGENTE" = 1 ]; then
+  printf '%-16s %s\n' huggsos-agente "$(systemctl is-active huggsos-agente || true)"
+  [ "$(systemctl is-active huggsos-agente || true)" = active ] || falhou=1
 fi
 ls -ld /run/huggsos "$SOQUETE"
 exit $falhou
