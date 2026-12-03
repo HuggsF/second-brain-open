@@ -147,8 +147,7 @@ def test_modelo_local_usa_argumentos_como_objeto(tmp_path):
 
 def test_segundo_envio_na_mesma_execucao_nao_pede_ok_nem_sai(tmp_path):
     """O modelo local repetia o aviso depois de enviado; o segundo vira observação de erro, sem pedido de ok."""
-    cliente = ClienteFalso([_usar("avisar", texto="resumo"), _usar("avisar", texto="resumo de novo"),
-                            {"acao": "responder", "resposta": "avisado"}])
+    cliente = ClienteFalso([_usar("avisar", texto="resumo"), _usar("avisar", texto="resumo de novo")])
     agente = Agente("avise o resumo", _ferramentas([]), cliente, "m")
     db, id, ex = _rodar(tmp_path, agente)
     motor.responder(db, id, "aprovada", "painel:hugo", T0)
@@ -156,6 +155,8 @@ def test_segundo_envio_na_mesma_execucao_nao_pede_ok_nem_sai(tmp_path):
     assert ex.estado == Estado.CONCLUIDA
     historico = ex.checkpoint["historico"]
     assert historico[0]["observacao"]["enviado"] is True
-    assert "erro" in historico[1]["observacao"]
+    assert historico[1]["acao"] == "responder"  # pedir o mesmo envio de novo encerra a execução
+    assert resposta(ex.checkpoint) == "Mensagem enviada ao mantenedor."
+    assert len(cliente.vistos) == 2
     assert [i.dados for i in Outbox(db).listar() if i.efeito == "mensagem.telegram"] == [{"texto": "resumo"}]
     assert [i.efeito for i in Outbox(db).listar()].count("aviso.telegram") == 1

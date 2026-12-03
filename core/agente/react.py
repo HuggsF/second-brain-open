@@ -76,6 +76,12 @@ class Agente:
         lista = "\n".join(f"- {f.nome} ({f.classe.value}): {f.descricao}" for f in self.ferramentas)
         return CONTRATO.format(objetivo=self.objetivo, max_voltas=self.max_voltas, ferramentas=lista)
 
+    def _ja_enviou(self, nome, historico: list) -> bool:
+        ferramenta = self._por_nome.get(nome)
+        return bool(ferramenta and ferramenta.efeito) and any(
+            h.get("ferramenta") == nome and isinstance(h.get("observacao"), dict) and h["observacao"].get("enviado")
+            for h in historico)
+
     def _pensar(self, n: int) -> motor.Passo:
         def executar(cp: dict) -> motor.Resultado:
             historico = cp.get("historico", [])
@@ -84,6 +90,9 @@ class Agente:
             decisao = json.loads(feito.text)
             if not isinstance(decisao, dict) or decisao.get("acao") not in ("usar", "responder"):
                 raise ValueError("decisão fora do esquema")
+            if decisao.get("acao") == "usar" and self._ja_enviou(decisao.get("ferramenta"), historico):
+                # o modelo pequeno repete o envio em vez de responder: o objetivo já foi cumprido
+                decisao = {**decisao, "acao": "responder", "resposta": "Mensagem enviada ao mantenedor."}
             if isinstance(decisao.get("argumentos"), dict):  # esquema local: o histórico guarda sempre texto
                 decisao["argumentos"] = json.dumps(decisao["argumentos"], ensure_ascii=False)
             custo = self.preco(feito) if self.preco else self.custo_pensar_usd
@@ -116,7 +125,7 @@ class Agente:
         pede = veredito.decision is Decision.ESCALATE
         if ferramenta.efeito:
             # um envio por ferramenta por execução: o modelo local repetia o aviso já entregue
-            if any(h.get("ferramenta") == nome and (h.get("observacao") or {}).get("enviado") for h in historico[:n]):
+            if self._ja_enviou(nome, historico[:n]):
                 return motor.Passo(f"agir:{n}", observar({"erro": "mensagem já enviada nesta execução; responda"}))
             texto = str(args.get("texto") or "")
             if not texto or len(texto) > LIMITE_TEXTO:
