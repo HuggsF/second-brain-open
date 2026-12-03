@@ -86,8 +86,8 @@ quem decide é o portão em código e a política, que são testáveis.
 
 ### Camada 0: correções de fundação (antes de qualquer automação)
 
-- `fase.mudou` gravado em todo caminho que muda a fase (hoje só na triagem por link), e `set_gancho_fase`
-  ligado em produção.
+- `fase.mudou` gravado em todo caminho que muda a fase (hoje só na triagem por link). O `set_gancho_fase` não
+  vai ser ligado em produção: o orquestrador varre a cada 10 min (decisão da Fase 5, em "Camada 4").
 - Lease renovado durante o passo (batida a cada terço do prazo); quem perde o lease aborta sem efeito.
 - `timeout` no `sqlite3.connect` de Eventos e Confirmações.
 - O gasto do agente entra no mesmo rastreador de orçamento do perfil.
@@ -154,6 +154,19 @@ de uma ADR nova, a ADR-008. Ela também atualiza:
 - Roda o portão em código da fase e avança ou devolve.
 - A devolução fora de REVIEW é uma nova geração na mesma fase, contada por fase em `transicoes`. REVIEW → DEV
   continua a única volta de fase. Na terceira devolução, BLOCKED.
+
+**Gancho de fase (decisão da Fase 5, 03/12).** O orquestrador não usa o `set_gancho_fase`. Ele varre SPIKE e
+SPEC a cada 10 min, e uma fase leva horas; o gancho só tiraria até 10 min de espera e traria um segundo caminho de
+envio, fora do lease e do limite por hora. O gancho fica no serviço de demandas porque a geração de artefatos o
+usa, mas nada de produção o registra.
+
+**Como a volta trata a demanda (Fase 5).**
+- Cada geração da fase é uma execução `fase`. Devolução é a execução `falhou`, contada por demanda e fase.
+- A resposta do dono é o objeto inteiro (`{"achado"}` ou `{"plano", "teste_reproducao"}`). O portão julga o
+  objeto, e só essas chaves viram artefato; o resto da resposta não toca a demanda.
+- SPEC é tratada antes de SPIKE: a demanda que passa da SPIKE só recebe a SPEC na volta seguinte.
+- Os envios por agente ficam em `envios_dono`. Quem não foi mandado (dono desligado, sem orçamento) fica em
+  `orquestrador_espera`, que o digest lê.
 
 **Portão em código por fase.** Substitui o revisor por modelo até a Fase 0, e depois continua antes dele.
 - SPIKE e SPEC: o artefato existe, valida no esquema, cita a evidência da proposta e repete o critério de
