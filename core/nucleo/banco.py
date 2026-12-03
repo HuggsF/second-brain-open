@@ -35,6 +35,10 @@ _TABELAS = (
     " criada TEXT NOT NULL, atualizada TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS interruptores (nome TEXT PRIMARY KEY, ligado INTEGER NOT NULL, quando TEXT NOT NULL,"
     " quem TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS pulsos (servico TEXT PRIMARY KEY, em TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS travas (dia TEXT NOT NULL, servico TEXT NOT NULL, bloqueios INTEGER NOT NULL DEFAULT 0,"
+    " lentas INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, servico))",
+    "CREATE TABLE IF NOT EXISTS vigia (servico TEXT PRIMARY KEY, atrasado INTEGER NOT NULL, desde TEXT NOT NULL)",
 )
 _INDICES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS eventos_externo ON eventos (fonte, id_externo) WHERE id_externo IS NOT NULL",
