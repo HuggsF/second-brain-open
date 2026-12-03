@@ -15,7 +15,7 @@ import socket
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core import coletores
+from core import coletores, pausa
 from core.briefing import EFEITO_TEXTO
 from core.nucleo import banco, outbox
 
@@ -31,6 +31,7 @@ PEDIDO = ("Mensagem do Hugo pelo Telegram. Responda em português, curto, como r
           "volta para o Telegram dele.\n\n{texto}")
 _CABECA = "mensagem do hugo pelo telegram"
 _FIM = {"failed", "interrupted", "cancelled"}
+COMANDOS = frozenset({"/pausar", "/retomar", "/estado"})  # tratados aqui, sem ir ao agente
 
 
 class PonteFalhou(Exception):
@@ -93,6 +94,22 @@ def _decidir(c, id_externo: str, texto: str, resposta: str, agora: datetime) -> 
     return estado
 
 
+def _comando(texto: str) -> str:
+    """`/pausar`, `/retomar` ou `/estado` (com ou sem @nome do bot); vazio se a mensagem não é só um comando."""
+    t = _normal(texto).split("@")[0]
+    return t if t in COMANDOS else ""
+
+
+def _aplicar_comando(c, comando: str, agora: datetime) -> str:
+    """Na transação de quem chama: muda o interruptor e devolve a resposta ao mantenedor."""
+    if comando == "/pausar":
+        return "Pausado. Nada novo roda até /retomar." if pausa.pausar_em(c, "telegram", agora) else "Já estava pausado."
+    if comando == "/retomar":
+        return "Retomado." if pausa.retomar_em(c, "telegram", agora) else "Não estava pausado."
+    linha = c.execute("SELECT ligado, quando, quem FROM interruptores WHERE nome = ?", (pausa.NOME,)).fetchone()
+    return f"Pausado desde {linha[1]} por {linha[2]}." if linha and linha[0] else "Rodando."
+
+
 def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
     """Uma volta: manda as mensagens novas e consulta as entregas abertas; devolve {id_externo: estado} do que mudou."""
     c = banco.conectar(db_path)
@@ -111,6 +128,15 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
         mudou = {}
         for id_externo, texto, estado, tentativas, entrega, criada in linhas:
             chat, _, mid = id_externo.partition(":")
+            if estado is None and _comando(texto):
+                with c:
+                    c.execute("BEGIN IMMEDIATE")
+                    resposta = _aplicar_comando(c, _comando(texto), agora)
+                    outbox.enfileirar(c, EFEITO_TEXTO, f"ponte:{id_externo}", "no_maximo_uma",
+                                      {"texto": resposta, "responder_a": int(mid) if mid.isdigit() else None}, agora)
+                    _gravar(c, id_externo, agora, estado="comando", resposta=resposta)
+                mudou[id_externo] = "comando"
+                continue
             if estado != "aguardando":
                 try:
                     entrega = relay.enviar(PEDIDO.format(texto=texto), f"tg-{chat}-{mid}")

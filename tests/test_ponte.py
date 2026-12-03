@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core import coletores, ponte
+from core import coletores, pausa, ponte
 from core.briefing import EFEITO_TEXTO
 from core.nucleo.outbox import Outbox
 
@@ -66,6 +66,49 @@ class PonteTests(unittest.TestCase):
         self.assertFalse([i for i in Outbox(self.db).listar() if i.efeito == "aviso.telegram"])  # sem pedido de ok
         self.assertEqual(self._rodar(), {})
         self.assertEqual(len(self.relay.enviados), 1)
+
+    def test_pausar_nao_vai_ao_agente(self):
+        self._msg(1, "/pausar@HuggsBot")
+        self.assertEqual(self._rodar(), {"42:1": "comando"})
+        self.assertEqual(self.relay.enviados, [])
+        self.assertTrue(pausa.pausado(self.db))
+        self.assertEqual(self._enviados(), [("Pausado. Nada novo roda até /retomar.", 1)])
+        self.assertEqual(self._rodar(), {})  # comando tratado não volta
+
+    def test_comando_com_caixa_e_espacos(self):
+        self._msg(1, "  /Retomar ")
+        self._rodar()
+        self.assertEqual(self._enviados(), [("Não estava pausado.", 1)])
+
+    def test_pausar_duas_vezes_e_retomar(self):
+        self._msg(1, "/pausar", minutos=3)
+        self._msg(2, "/pausar", minutos=2)
+        self._msg(3, "/retomar", minutos=1)
+        self._rodar()
+        self.assertEqual([t for t, _ in self._enviados()],
+                         ["Pausado. Nada novo roda até /retomar.", "Já estava pausado.", "Retomado."])
+        self.assertFalse(pausa.pausado(self.db))
+
+    def test_estado(self):
+        self._msg(1, "/estado", minutos=2)
+        self._rodar()
+        pausa.pausar(self.db, "telegram", AGORA)
+        self._msg(2, "/estado", minutos=1)
+        self._rodar()
+        self.assertEqual([t for t, _ in self._enviados()],
+                         ["Rodando.", f"Pausado desde {AGORA.isoformat(timespec='seconds')} por telegram."])
+
+    def test_comando_nao_vira_resposta_anterior(self):
+        self._msg(1, "/retomar", minutos=2)
+        self._msg(2, "volta?", minutos=1)
+        self.relay.responde(2, "Não estava pausado.")
+        self._rodar()
+        self._rodar()
+        self.assertEqual([t for t, _ in self._enviados()], ["Não estava pausado.", "Não estava pausado."])
+
+    def test_texto_que_so_comeca_com_comando_vai_ao_agente(self):
+        self._msg(1, "/pausar o backup amanhã?")
+        self.assertEqual(self._rodar(), {"42:1": "aguardando"})
 
     def test_resposta_igual_a_anterior_nao_sai(self):
         self._msg(1, "oi")
