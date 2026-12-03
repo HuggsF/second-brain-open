@@ -281,10 +281,10 @@ def test_batida_para_quando_o_passo_levanta(tmp_path):
     db = tmp_path / "d.db"
     exs = Execucoes(db)
     id = exs.criar("teste", _agora_real())
-    exs.tomar("dono", _agora_real(), lease=timedelta(seconds=0.3))
+    exs.tomar("dono", _agora_real(), lease=timedelta(seconds=3))
     antes = threading.active_count()
     fim = motor.rodar(db, id, "dono", [motor.Passo("p", lambda cp: 1 / 0)], 0.0, agora=_agora_real,
-                      lease=timedelta(seconds=0.3))
+                      lease=timedelta(seconds=3))
     time.sleep(0.2)
     assert fim.estado == Estado.FALHOU
     assert threading.active_count() == antes
