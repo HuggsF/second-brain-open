@@ -60,6 +60,23 @@ class TelegramTests(Base):
         self.assertEqual(coletores.coletar_telegram(self.db, AGORA, self._cliente(ats[:1], pedidos)), 0)  # repetida
         self.assertEqual(pedidos[1]["offset"], "14")
 
+    def test_comandos_da_pausa_entram_e_outros_comandos_nao(self):
+        ats = [{"update_id": 20 + i, "message": {"message_id": 50 + i, "chat": {"id": 42}, "from": {"id": 42},
+                                                "date": _ts(1), "text": t}}
+               for i, t in enumerate(["/pausar", "/Retomar@HuggsBot", "/estado", "/start", "/pausar o backup"])]
+        self.assertEqual(coletores.coletar_telegram(self.db, AGORA, self._cliente(ats, [])), 3)
+        self.assertEqual([t for _, _, t in coletores.recentes(self.db, AGORA - timedelta(days=2))],
+                         ["/pausar", "/Retomar@HuggsBot", "/estado"])
+
+    def test_ponte_recebe_o_comando_pelo_coletor(self):
+        from core import pausa, ponte
+        ponte.iniciar(self.db, AGORA - timedelta(days=2))
+        ats = [{"update_id": 30, "message": {"message_id": 60, "chat": {"id": 42}, "from": {"id": 42},
+                                             "date": _ts(1), "text": "/pausar"}}]
+        coletores.coletar_telegram(self.db, AGORA, self._cliente(ats, []))
+        self.assertEqual(ponte.processar(self.db, None, AGORA), {"42:60": "comando"})  # sem relay: não vai ao agente
+        self.assertTrue(pausa.pausado(self.db))
+
     def test_falha_nao_anda_o_offset_nem_mostra_o_token(self):
         cliente = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(502)))
         with self.assertRaises(AvisoFalhou) as ctx:
@@ -151,6 +168,10 @@ class RecorrenciaTests(Base):
         self.assertIn("origem: coletor", texto)
         self.assertEqual(recorrencia.detectar(self.db, self.vault, AGORA + timedelta(hours=1)), [])
         self.assertEqual(len(recorrencia.detectar(self.db, self.vault, AGORA + timedelta(days=31))), 0)  # saiu da janela
+
+    def test_comandos_nao_viram_assunto_recorrente(self):
+        self._coletas([("/pausar", 1), ("/pausar", 2), ("/pausar", 3)])
+        self.assertEqual(recorrencia.detectar(self.db, self.vault, AGORA), [])
 
     def test_no_maximo_tres_por_rodada(self):
         self._coletas([(f"alpha bravo charlie delta foxtrot {d}", d) for d in (1, 2, 3)])

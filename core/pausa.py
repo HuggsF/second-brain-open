@@ -4,6 +4,7 @@ O mantenedor liga e desliga pelo Telegram (`/pausar`, `/retomar`); cada mudança
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,13 @@ from core.eventos import registrar_em
 from core.nucleo import banco
 
 NOME = "tudo"
+COMANDOS = frozenset({"/pausar", "/retomar", "/estado"})  # a ponte trata, sem ir ao agente
+
+
+def comando(texto: str) -> str:
+    """`/pausar`, `/retomar` ou `/estado` (com ou sem @nome do bot); vazio se a mensagem não é só um comando."""
+    m = re.fullmatch(r"(/\w+)(@\w+)?", re.sub(r"\s+", " ", (texto or "").strip().lower()))
+    return m.group(1) if m and m.group(1) in COMANDOS else ""
 
 
 def _iso(t: datetime) -> str:

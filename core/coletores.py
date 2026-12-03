@@ -15,7 +15,7 @@ from typing import Iterable, Optional
 
 import httpx
 
-from core import avisos
+from core import avisos, pausa
 from core.nucleo import banco
 
 RETENCAO = timedelta(days=30)
@@ -134,7 +134,8 @@ def coletar_telegram(db_path: Path, agora: datetime, cliente: Optional[httpx.Cli
         if not isinstance(msg, dict) or not _do_mantenedor(msg, chat):
             continue
         texto, mid = msg.get("text"), msg.get("message_id")
-        if not isinstance(texto, str) or texto.startswith("/") or not isinstance(mid, int):
+        # comando de bot (/start) não é conteúdo; só os da pausa passam, para a ponte tratar
+        if not isinstance(texto, str) or (texto.startswith("/") and not pausa.comando(texto)) or not isinstance(mid, int):
             continue
         quando = datetime.fromtimestamp(int(msg.get("date") or 0), timezone.utc)
         itens.append(("telegram", f"{chat}:{mid}", _iso(quando), texto))  # message_id não é sorteado como o update_id

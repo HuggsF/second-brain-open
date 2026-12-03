@@ -31,7 +31,6 @@ PEDIDO = ("Mensagem do Hugo pelo Telegram. Responda em português, curto, como r
           "volta para o Telegram dele.\n\n{texto}")
 _CABECA = "mensagem do hugo pelo telegram"
 _FIM = {"failed", "interrupted", "cancelled"}
-COMANDOS = frozenset({"/pausar", "/retomar", "/estado"})  # tratados aqui, sem ir ao agente
 
 
 class PonteFalhou(Exception):
@@ -94,12 +93,6 @@ def _decidir(c, id_externo: str, texto: str, resposta: str, agora: datetime) -> 
     return estado
 
 
-def _comando(texto: str) -> str:
-    """`/pausar`, `/retomar` ou `/estado` (com ou sem @nome do bot); vazio se a mensagem não é só um comando."""
-    m = re.fullmatch(r"(/\w+)(@\w+)?", _normal(texto))
-    return m.group(1) if m and m.group(1) in COMANDOS else ""
-
-
 def _aplicar_comando(c, comando: str, agora: datetime) -> str:
     """Na transação de quem chama: muda o interruptor e devolve a resposta ao mantenedor."""
     if comando == "/pausar":
@@ -128,10 +121,10 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
         mudou = {}
         for id_externo, texto, estado, tentativas, entrega, criada in linhas:
             chat, _, mid = id_externo.partition(":")
-            if estado is None and _comando(texto):
+            if estado is None and pausa.comando(texto):
                 with c:
                     c.execute("BEGIN IMMEDIATE")
-                    resposta = _aplicar_comando(c, _comando(texto), agora)
+                    resposta = _aplicar_comando(c, pausa.comando(texto), agora)
                     outbox.enfileirar(c, EFEITO_TEXTO, f"ponte:{id_externo}", "no_maximo_uma",
                                       {"texto": resposta, "responder_a": int(mid) if mid.isdigit() else None}, agora)
                     _gravar(c, id_externo, agora, estado="comando", resposta=resposta)

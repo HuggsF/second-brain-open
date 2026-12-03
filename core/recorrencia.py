@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core import coletores, inbox
+from core import coletores, inbox, pausa
 from core.briefing import BRASILIA
 from core.nucleo import banco
 
@@ -53,6 +53,8 @@ def detectar(db_path: Path, vault: Path, agora: datetime) -> list[Path]:
     dias: dict[str, set[str]] = defaultdict(set)
     exemplos: dict[str, list[str]] = defaultdict(list)
     for fonte, quando, texto in coletores.recentes(db_path, agora - timedelta(days=JANELA_DIAS)):
+        if pausa.comando(texto):
+            continue
         dia = _dia(quando)
         for termo in termos(texto):
             if dia not in dias[termo]:
