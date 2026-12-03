@@ -30,7 +30,7 @@ def _iso(t: datetime) -> str:
     return t.isoformat(timespec="seconds")
 
 
-def _hora(iso: str) -> str:
+def hora(iso: str) -> str:
     return datetime.fromisoformat(iso).astimezone(BRASILIA).strftime("%H:%M")
 
 
@@ -97,6 +97,11 @@ def _ler(db_path: Path, f, *args):
         c.close()
 
 
+def ultimos(db_path: Path) -> dict[str, str]:
+    """{servico: último pulso} de todos que já bateram."""
+    return dict(_ler(db_path, lambda c: c.execute("SELECT servico, em FROM pulsos").fetchall()))
+
+
 def atrasados(db_path: Path, agora: datetime, esperados: dict[str, timedelta] = ESPERADOS) -> dict[str, str]:
     return _ler(db_path, atrasados_em, agora, esperados)
 
@@ -110,7 +115,7 @@ def linha_de_estado(c: sqlite3.Connection, agora: datetime) -> str:
     partes = []
     atr = atrasados_em(c, agora)
     if atr:
-        partes.append("Sem sinal: " + ", ".join(f"{s} ({_hora(em)})" for s, em in sorted(atr.items())) + ".")
+        partes.append("Sem sinal: " + ", ".join(f"{s} ({hora(em)})" for s, em in sorted(atr.items())) + ".")
     b, l = resumo_travas_em(c, agora)
     if b or l:
         partes.append(f"Travas do banco hoje: {b} bloqueios, {l} esperas lentas.")
@@ -127,7 +132,7 @@ def vigiar(db_path: Path, agora: datetime, enviar: Callable[[str], None],
         atrasado = servico in atr
         if atrasado == bool(gravado.get(servico)):
             continue
-        texto = (f"⚠️ {servico} sem sinal desde {_hora(atr[servico])}. Confira: systemctl status huggsos-{servico}"
+        texto = (f"⚠️ {servico} sem sinal desde {hora(atr[servico])}. Confira: systemctl status huggsos-{servico}"
                  if atrasado else f"✅ {servico} voltou.")
         enviar(texto)
         enviadas.append(texto)

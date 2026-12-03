@@ -1298,6 +1298,36 @@ def ponte_cmd(relay, uma_vez):
             return
 
 
+@cli.command("vigia")
+@click.option("--estado", "so_estado", is_flag=True, help="Mostra os pulsos e as travas de hoje, sem enviar nada")
+def vigia_cmd(so_estado):
+    """Avisa pelo Telegram o serviço que parou de bater o pulso, e quando ele volta (timer de 5 min)."""
+    from datetime import datetime, timezone
+    from core import avisos, pulsos
+    from core.nucleo import banco
+    agora = datetime.now(timezone.utc)
+    banco.preparar(settings.demands_db)
+    if so_estado:
+        ultimos, atrasados = pulsos.ultimos(settings.demands_db), pulsos.atrasados(settings.demands_db, agora)
+        for servico in pulsos.ESPERADOS:
+            if servico not in ultimos:
+                click.echo(f"{servico}: sem pulso")
+            else:
+                click.echo(f"{servico}: último pulso {pulsos.hora(ultimos[servico])}, "
+                           f"{'atrasado' if servico in atrasados else 'em dia'}")
+        b, l = pulsos.resumo_travas(settings.demands_db, agora)
+        click.echo(f"Travas do banco hoje: {b} bloqueios, {l} esperas lentas.")
+        return
+    pulsos.bater(settings.demands_db, "vigia", agora)  # fica fora de ESPERADOS: o vigia não se vigia
+    # direto pelo Telegram, sem outbox nem pausa: o vigia precisa avisar justamente quando o despachante caiu
+    try:
+        for texto in pulsos.vigiar(settings.demands_db, agora, avisos.enviar):
+            click.echo(f"vigia: {texto}")
+    except (avisos.AvisoFalhou, avisos.AvisoIncerto) as exc:
+        click.echo(f"vigia: o aviso não saiu ({exc}); a próxima volta tenta de novo", err=True)
+        raise SystemExit(1)
+
+
 @cli.group("coletor")
 def coletor_grupo():
     """Coletores (Telegram e commits) e sugestões por recorrência (Fase 7)."""

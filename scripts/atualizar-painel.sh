@@ -146,10 +146,12 @@ if [ "$PONTE" = 1 ]; then COLETOR="coletor rodar --sem-telegram"; fi
 # Coletor de hora em hora (Fase 7): lê as mensagens do mantenedor ao bot e os commits do app, e propõe assuntos.
 # Briefing às 7h30 e relatório no domingo às 20h (Fase 6): só enfileiram; o despachante entrega. A chave por dia
 # e por semana na outbox impede mensagem repetida, então Persistent pode recuperar um disparo perdido.
+# Vigia a cada 5 min: avisa direto pelo Telegram o serviço que parou de bater o pulso.
 if [ -f "$DESPACHANTE_ENV" ]; then
   for nome in briefing:"briefing enviar":"*-*-* 07:30:00 America/Sao_Paulo" \
               relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo" \
-              "coletor:$COLETOR:*-*-* *:15:00"; do
+              "coletor:$COLETOR:*-*-* *:15:00" \
+              vigia:"vigia":"*-*-* *:0/5:00"; do
     unidade=${nome%%:*}; resto=${nome#*:}; comando=${resto%%:*}; quando=${resto#*:}
     cat > /etc/systemd/system/huggsos-$unidade.service <<EOF
 [Unit]
@@ -315,7 +317,7 @@ if [ "$PONTE" = 1 ]; then
   systemctl restart huggsos-ponte
 fi
 if [ -f "$DESPACHANTE_ENV" ]; then
-  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer
+  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer huggsos-vigia.timer
 fi
 systemctl enable --quiet huggsos-painel
 systemctl restart cerebro-mcp huggsos-painel
