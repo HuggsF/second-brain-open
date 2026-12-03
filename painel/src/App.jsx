@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api.js";
 import { Nota } from "./Nota.jsx";
 import { Projetos } from "./Projetos.jsx";
+import { Execucoes } from "./Execucoes.jsx";
 
 const NOMES_DESTINO = {
   notas: "Notas",
@@ -17,6 +18,7 @@ const SECOES = [
   { id: "notas", nome: "Notas" },
   { id: "busca", nome: "Buscar" },
   { id: "projetos", nome: "Projetos" },
+  { id: "execucoes", nome: "Execuções" },
 ];
 
 const notas = (n) => `${n} ${n === 1 ? "nota" : "notas"}`;
@@ -267,6 +269,7 @@ export default function App() {
         {secao === "notas" && <Notas />}
         {secao === "busca" && <Busca />}
         {secao === "projetos" && <Projetos />}
+        {secao === "execucoes" && <Execucoes />}
       </main>
     </div>
   );

@@ -570,6 +570,44 @@ def _responder_acao(conf_db, conf, codigo: str, resposta, corpo) -> JSONResponse
     return JSONResponse({"resposta": resposta, "descricao": conf.descricao, "execucao": estado})
 
 
+# -- execuções do agente (Fase 5) ----------------------------------------------------------------------------
+
+def _execucao_json(ex, criada: str, atualizada: str) -> Dict[str, Any]:
+    cp = ex.checkpoint
+    historico = [{k: v for k, v in h.items() if k in ("volta", "pensamento", "acao", "ferramenta", "argumentos",
+                                                       "observacao", "resposta")} for h in cp.get("historico", [])]
+    return {"id": ex.id, "tipo": ex.tipo, "demanda": ex.demanda, "estado": ex.estado.value, "motivo": ex.motivo,
+            "objetivo": str(cp.get("objetivo") or ""), "historico": historico, "criada": criada,
+            "atualizada": atualizada}
+
+
+async def execucoes(request: Request) -> JSONResponse:
+    lista = Execucoes(settings.demands_db).listar(50)
+    return JSONResponse({"execucoes": [_execucao_json(*item) for item in lista]})
+
+
+async def responder_execucao(request: Request) -> JSONResponse:
+    corpo = await _json(request)
+    if corpo is None:
+        return JSONResponse({"erro": "envie JSON"}, status_code=415)
+    try:
+        eid = int(request.path_params["id"])
+    except ValueError:
+        return JSONResponse({"erro": "execução não encontrada"}, status_code=404)
+    resposta = corpo.get("resposta")
+    if resposta not in ("aprovada", "recusada"):
+        return JSONResponse({"erro": "resposta deve ser aprovada ou recusada"}, status_code=400)
+    try:
+        motor.responder(settings.demands_db, eid, resposta, ATOR, _agora(), motivo=_motivo(corpo, False))
+    except KeyError:
+        return JSONResponse({"erro": "execução não encontrada"}, status_code=404)
+    except TransicaoInvalida:
+        return JSONResponse({"erro": "esta execução não espera resposta"}, status_code=409)
+    exs = Execucoes(settings.demands_db)
+    item = next(i for i in exs.listar(500) if i[0].id == eid)
+    return JSONResponse(_execucao_json(*item))
+
+
 async def nao_encontrada(request: Request) -> JSONResponse:
     """Rota de API desconhecida não cai no fallback da SPA."""
     return JSONResponse({"erro": "rota não encontrada"}, status_code=404)
@@ -619,6 +657,8 @@ def criar_app(web_dir: Path = WEB_DIR) -> Starlette:
         Route("/api/demandas/{id}/bloquear", bloquear, methods=["POST"]),
         Route("/api/demandas/{id}/desbloquear", desbloquear, methods=["POST"]),
         Route("/api/demandas/{id}/cancelar", cancelar, methods=["POST"]),
+        Route("/api/execucoes", execucoes),
+        Route("/api/execucoes/{id}/responder", responder_execucao, methods=["POST"]),
         Route("/api/confirmacoes/{codigo}", confirmacao),
         Route("/api/confirmacoes/{codigo}", responder_confirmacao, methods=["POST"]),
         Route("/api", nao_encontrada),

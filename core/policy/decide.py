@@ -30,6 +30,11 @@ def _decide(identity: object, tool: object, args: object, limite_automatico_usd:
         if refusal:
             return Verdict(Decision.DENY, Reason.command_refused, refusal)
 
+    return decidir_classe(tool_class, args, limite_automatico_usd)
+
+
+def decidir_classe(tool_class: ToolClass, args: object, limite_automatico_usd: float = 0.0) -> Verdict:
+    """O que a classe decide, depois de identidade, papel e argumentos conferidos; o agente pessoal usa direto."""
     if tool_class is ToolClass.READ:
         return Verdict(Decision.APPROVE, Reason.read_auto)
     if tool_class is ToolClass.WRITE_LOCAL:

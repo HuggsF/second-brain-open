@@ -86,13 +86,14 @@ class Execucoes:
             c.close()
 
     def criar(self, tipo: str, agora: datetime, demanda: str = "", quem: str = "sistema",
-              estado: Estado = Estado.TRIADA) -> int:
+              estado: Estado = Estado.TRIADA, checkpoint: Optional[dict] = None) -> int:
         """Nasce `recebida`; com *estado* triada, a passagem já fica gravada."""
         c = banco.conectar(self._db)
         try:
             with c:
-                cur = c.execute("INSERT INTO execucoes (tipo, demanda, estado, criada, atualizada)"
-                                " VALUES (?, ?, 'recebida', ?, ?)", (tipo, demanda, _iso(agora), _iso(agora)))
+                cur = c.execute("INSERT INTO execucoes (tipo, demanda, estado, checkpoint, criada, atualizada)"
+                                " VALUES (?, ?, 'recebida', ?, ?, ?)",
+                                (tipo, demanda, json.dumps(checkpoint or {}), _iso(agora), _iso(agora)))
                 id = int(cur.lastrowid)
                 if estado != Estado.RECEBIDA:
                     self._mudar(c, id, Estado.RECEBIDA, estado, quem, agora, "")
@@ -174,6 +175,15 @@ class Execucoes:
                 if ex.estado == Estado.TRIADA:
                     self._mudar(c, escolhida, Estado.TRIADA, Estado.EM_EXECUCAO, dono, agora, "")
                 return self._ler(c, escolhida)
+        finally:
+            c.close()
+
+    def listar(self, limite: int = 50) -> list[tuple[Execucao, str, str]]:
+        """As mais recentes primeiro, com (criada, atualizada)."""
+        c = banco.conectar(self._db)
+        try:
+            ids = c.execute("SELECT id, criada, atualizada FROM execucoes ORDER BY id DESC LIMIT ?", (limite,)).fetchall()
+            return [(self._ler(c, i), criada, atualizada) for i, criada, atualizada in ids]
         finally:
             c.close()
 

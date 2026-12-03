@@ -1,0 +1,123 @@
+"""Agente ReAct com cliente falso: pensa, usa ferramenta pela política, para no envio e conclui depois do ok."""
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import pytest
+
+from core.agente.react import Agente, Ferramenta, resposta
+from core.nucleo import motor
+from core.nucleo.execucoes import Estado, Execucoes
+from core.nucleo.outbox import Outbox
+from core.policy.classes import ToolClass
+
+T0 = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+
+
+@dataclass
+class Feito:
+    text: str
+    tokens_in: int = 1
+    tokens_out: int = 1
+    ms: int = 1
+    model: str = "falso"
+
+
+class ClienteFalso:
+    def __init__(self, decisoes):
+        self.decisoes = list(decisoes)
+        self.vistos = []
+
+    def chat(self, model, system, user, schema):
+        self.vistos.append((system, json.loads(user)))
+        d = self.decisoes.pop(0)
+        return Feito(json.dumps({"pensamento": "", "ferramenta": "", "argumentos": "{}", "resposta": "", **d}))
+
+
+def _usar(nome, **args):
+    return {"acao": "usar", "ferramenta": nome, "argumentos": json.dumps(args)}
+
+
+def _rodar(tmp_path, agente, id=None, dono="a"):
+    db = tmp_path / "d.db"
+    exs = Execucoes(db)
+    if id is None:
+        id = exs.criar("react", T0, demanda="DEM-1")
+    exs.tomar(dono, T0, id=id)
+    return db, id, motor.rodar(db, id, dono, agente.proximo, 1.0, agora=lambda: T0)
+
+
+def _ferramentas(buscas):
+    return [Ferramenta("buscar", ToolClass.READ, "busca nas notas",
+                       executar=lambda a: buscas.append(a) or {"trechos": ["o backup roda às 3h"]}),
+            Ferramenta("avisar", ToolClass.EXTERNAL_SEND, "manda mensagem ao mantenedor", efeito="mensagem.telegram")]
+
+
+def test_pensa_busca_e_responde(tmp_path):
+    buscas = []
+    cliente = ClienteFalso([_usar("buscar", pergunta="backup"), {"acao": "responder", "resposta": "às 3h"}])
+    agente = Agente("quando roda o backup?", _ferramentas(buscas), cliente, "m")
+    db, id, ex = _rodar(tmp_path, agente)
+    assert ex.estado == Estado.CONCLUIDA and resposta(ex.checkpoint) == "às 3h"
+    assert buscas == [{"pergunta": "backup"}]
+    sistema, usuario = cliente.vistos[1]
+    assert "quando roda o backup?" in sistema and "buscar (READ)" in sistema
+    assert usuario["historico"][0]["observacao"] == {"trechos": ["o backup roda às 3h"]}
+
+
+def test_envio_externo_para_e_conclui_depois_do_ok(tmp_path):
+    """Portão da Fase 5: a execução pausa, o mantenedor aprova e ela termina."""
+    cliente = ClienteFalso([_usar("avisar", texto="backup ok"), {"acao": "responder", "resposta": "avisado"}])
+    agente = Agente("avise que o backup rodou", _ferramentas([]), cliente, "m")
+    db, id, ex = _rodar(tmp_path, agente)
+    assert ex.estado == Estado.AGUARDANDO_APROVACAO
+    assert [i.efeito for i in Outbox(db).listar()] == ["aviso.telegram"]  # só o pedido de ok
+    motor.responder(db, id, "aprovada", "painel:hugo", T0)
+    db, id, ex = _rodar(tmp_path, agente, id=id, dono="b")
+    assert ex.estado == Estado.CONCLUIDA and resposta(ex.checkpoint) == "avisado"
+    envios = [i for i in Outbox(db).listar() if i.efeito == "mensagem.telegram"]
+    assert [i.dados for i in envios] == [{"texto": "backup ok"}]
+    assert len(cliente.vistos) == 2  # o pensamento da volta 0 não foi pedido de novo
+
+
+def test_ferramenta_desconhecida_e_argumento_ruim_viram_observacao(tmp_path):
+    cliente = ClienteFalso([_usar("apagar_tudo"), {"acao": "usar", "ferramenta": "buscar", "argumentos": "{x"},
+                            {"acao": "responder", "resposta": "não sei"}])
+    db, id, ex = _rodar(tmp_path, Agente("x", _ferramentas([]), cliente, "m"))
+    h = ex.checkpoint["historico"]
+    assert "não existe" in h[0]["observacao"]["erro"] and "JSON" in h[1]["observacao"]["erro"]
+    assert ex.estado == Estado.CONCLUIDA
+
+
+def test_ferramenta_paga_acima_do_limite_pede_ok(tmp_path):
+    cara = Ferramenta("traduzir", ToolClass.PAID, "tradução paga", executar=lambda a: {"ok": 1},
+                      custo_estimado=lambda a: 0.2)
+    cliente = ClienteFalso([_usar("traduzir")])
+    db, id, ex = _rodar(tmp_path, Agente("x", [cara], cliente, "m", limite_automatico_usd=0.1))
+    assert ex.estado == Estado.AGUARDANDO_APROVACAO and "traduzir" in ex.motivo + str(Outbox(db).listar()[0].dados)
+
+
+def test_limite_de_voltas(tmp_path):
+    cliente = ClienteFalso([_usar("buscar")] * 3)
+    db, id, ex = _rodar(tmp_path, Agente("x", _ferramentas([]), cliente, "m", max_voltas=2))
+    assert ex.estado == Estado.FALHOU and "limite" in ex.motivo
+
+
+def test_modelo_fora_do_esquema_falha_sem_repetir(tmp_path):
+    class Quebrado:
+        def chat(self, *a):
+            return Feito("não é json")
+    db, id, ex = _rodar(tmp_path, Agente("x", [], Quebrado(), "m"))
+    assert ex.estado == Estado.FALHOU
+
+
+def test_painel_responde_e_mata_o_link(tmp_path):
+    from core.confirmacoes import CodigoVencido, Confirmacoes
+    cliente = ClienteFalso([_usar("avisar", texto="a")])
+    db, id, ex = _rodar(tmp_path, Agente("x", _ferramentas([]), cliente, "m"))
+    aid = Outbox(db).listar()[0].dados["aprovacao_id"]
+    codigo = Confirmacoes(db).armar(aid, T0)
+    motor.responder(db, id, "recusada", "painel:hugo", T0)
+    with pytest.raises(CodigoVencido):
+        Confirmacoes(db).abrir(codigo, T0)
+    assert Confirmacoes(db).situacao(aid)[0] == "recusada"

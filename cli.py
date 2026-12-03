@@ -1202,6 +1202,52 @@ def confirmacao_pedir(descricao, demanda, esperar):
         time.sleep(min(5, max(0.1, fim - time.monotonic())))
 
 
+@cli.group("agente")
+def agente_grupo():
+    """Agente pessoal ReAct: pede, roda e retoma execuções (Fase 5)."""
+
+
+@agente_grupo.command("pedir")
+@click.argument("objetivo")
+@click.option("--demanda", default="", help="Demanda a que a execução se refere")
+def agente_pedir(objetivo, demanda):
+    """Põe um objetivo na fila do agente; `agente rodar` o executa."""
+    from datetime import datetime, timezone
+    from core.agente import servico
+    eid = servico.pedir(settings.demands_db, objetivo, datetime.now(timezone.utc), demanda=demanda)
+    click.echo(f"execução {eid} na fila")
+
+
+@agente_grupo.command("rodar")
+@click.option("--uma-vez", is_flag=True, help="Roda o que estiver na fila e sai")
+@click.option("--intervalo", default=20, show_default=True, type=click.IntRange(1, 3600))
+def agente_rodar(uma_vez, intervalo):
+    """Toma execuções do agente (novas ou aprovadas) e roda até concluir ou parar para o ok do mantenedor."""
+    import socket
+    import time
+    from core.agente import servico
+    from core.agente.react import Agente
+    from core.geracao.ligacao import _busca
+    from core.local_tasks.answer import default_budget_tracker
+    from core.local_tasks.profile import load_profile
+    from core.local_tasks.providers import build_client
+    perfil = load_profile()
+    cliente, tracker = build_client(perfil), default_budget_tracker(perfil)
+    modelo = perfil.providers[0].model if perfil.providers else perfil.local_model
+    ferramentas = servico.ferramentas_padrao(_busca)
+    dono = f"{socket.gethostname()}:{os.getpid()}"
+    while True:
+        try:
+            while (ex := servico.rodar_uma(settings.demands_db, dono, lambda obj: Agente(obj, ferramentas, cliente, modelo),
+                                           tracker)) is not None:
+                click.echo(f"agente: execução {ex.id} {ex.estado.value}{' (' + ex.motivo + ')' if ex.motivo else ''}")
+        except Exception as exc:  # uma execução ruim não derruba o executor
+            click.echo(f"agente: ciclo falhou ({type(exc).__name__}: {exc})", err=True)
+        if uma_vez:
+            return
+        time.sleep(intervalo)
+
+
 @confirmacao_grupo.command("ver")
 @click.argument("id", type=int)
 def confirmacao_ver(id):

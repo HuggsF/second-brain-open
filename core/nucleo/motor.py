@@ -70,7 +70,7 @@ def _parar(exs: Execucoes, ex: Execucao, dono: str, passo: Passo, por: str, moti
                           {"aprovacao_id": aid, "modelo": "acao", "demanda": ex.demanda or f"EXE-{ex.id}",
                            "titulo": descricao, "trilha": ""}, agora, ex.id)
     checkpoint = {**ex.checkpoint, "_parado": {"passo": passo.nome, "por": por}}
-    return exs.mudar(ex.id, Estado.AGUARDANDO_APROVACAO, dono, agora, motivo=motivo, checkpoint=checkpoint,
+    return exs.mudar(ex.id, Estado.AGUARDANDO_APROVACAO, dono, agora, motivo=descricao, checkpoint=checkpoint,
                      dono=dono, efeitos=pedir)
 
 
@@ -100,6 +100,10 @@ def responder(db_path: Path, execucao_id: int, resposta: str, quem: str, agora: 
     def aplicar(c):
         if codigo is not None:
             Confirmacoes.responder_em(c, codigo, resposta, motivo, agora)
+        else:  # resposta pelo painel: o link aberto da mesma parada morre junto
+            c.execute("UPDATE aprovacoes SET respondida_em = ?, resposta = ?, motivo = ?, quem = ? WHERE execucao_id = ?"
+                      " AND respondida_em IS NULL", (agora.isoformat(timespec="seconds"), resposta, motivo, quem,
+                                                     execucao_id))
         if por == "queda":
             _incerta(c, chave, agora)
         else:
@@ -135,12 +139,14 @@ def expirar_paradas(db_path: Path, agora: datetime) -> int:
     return n
 
 
-def rodar(db_path: Path, execucao_id: int, dono: str, passos: list[Passo], disponivel_usd: float,
+def rodar(db_path: Path, execucao_id: int, dono: str,
+          passos: list[Passo] | Callable[[dict], Optional[Passo]], disponivel_usd: float,
           agora: Callable[[], datetime] = _agora, gancho: Callable[[str], None] = lambda ponto: None) -> Execucao:
     """Roda até concluir, parar para aprovação ou falhar. Quem chama já tomou a execução (lease em *dono*).
 
     O custo de cada passo pago fica em `reservas` (liquidada pelo real, incerta pelo estimado), na transação do
-    checkpoint; quem soma o gasto lê dali.
+    checkpoint; quem soma o gasto lê dali. *passos* pode ser uma função do checkpoint que devolve o próximo passo
+    (ou None para concluir): é assim que o agente ReAct decide o passo seguinte a partir do que já observou.
     """
     exs = Execucoes(db_path)
     while True:
@@ -148,7 +154,12 @@ def rodar(db_path: Path, execucao_id: int, dono: str, passos: list[Passo], dispo
         if ex.estado != Estado.EM_EXECUCAO:
             return ex
         feitos = list(ex.checkpoint.get("_feitos", []))
-        proximo = next((p for p in passos if p.nome not in feitos), None)
+        if callable(passos):
+            proximo = passos(ex.checkpoint)
+            if proximo is not None and proximo.nome in feitos:
+                raise ValueError(f"passo {proximo.nome} repetido")
+        else:
+            proximo = next((p for p in passos if p.nome not in feitos), None)
         if proximo is None:
             return exs.mudar(execucao_id, Estado.CONCLUIDA, dono, agora(), dono=dono)
         chave = _chave(execucao_id, proximo.nome)

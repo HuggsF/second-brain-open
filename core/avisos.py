@@ -14,7 +14,8 @@ from pathlib import Path
 import httpx
 
 MODELOS = {"triagem": "{id} · {titulo}: triagem pronta, trilha sugerida {trilha}. Abrir: {link}",
-           "acao": "{id} · {titulo}: precisa do seu ok. Abrir: {link}"}
+           "acao": "{id} · {titulo}: precisa do seu ok. Abrir: {link}",
+           "mensagem": "Do agente: {texto}"}
 _API = "https://api.telegram.org"
 _TOKEN = re.compile(r"^\d{1,20}:[A-Za-z0-9_-]{30,64}$")
 _CHAT = re.compile(r"^-?\d{1,20}$")

@@ -120,7 +120,7 @@ def test_orcamento_insuficiente_para(tmp_path):
     exs.tomar("a", T0)
     ex = motor.rodar(db, id, "a", [motor.Passo("caro", lambda cp: motor.Resultado(), estimativa_usd=2.0)],
                      1.0, agora=lambda: T0)
-    assert ex.estado == Estado.AGUARDANDO_APROVACAO and ex.motivo.startswith("orçamento")
+    assert ex.estado == Estado.AGUARDANDO_APROVACAO and "orçamento" in ex.motivo
 
 
 def test_passo_que_falha_conta_a_reserva_como_incerta(tmp_path):
@@ -217,7 +217,7 @@ def test_aprovar_envio_nao_tira_o_teto(tmp_path):
     motor.responder(db, id, "aprovada", "hugo", T0)
     Execucoes(db).tomar("b", T0, id=id)
     ex = motor.rodar(db, id, "b", passos, 1.0, agora=lambda: T0)
-    assert ex.estado == Estado.AGUARDANDO_APROVACAO and ex.motivo.startswith("orçamento")
+    assert ex.estado == Estado.AGUARDANDO_APROVACAO and "orçamento" in ex.motivo
 
 
 def test_resposta_do_link_e_da_execucao_gravam_juntas(tmp_path):
