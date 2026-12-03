@@ -117,7 +117,8 @@ def _aplicar_comando(c, comando: str, agora: datetime) -> str:
     if comando == "/retomar":
         return "Retomado." if pausa.retomar_em(c, "telegram", agora) else "Não estava pausado."
     linha = c.execute("SELECT ligado, quando, quem FROM interruptores WHERE nome = ?", (pausa.NOME,)).fetchone()
-    return f"Pausado desde {linha[1]} por {linha[2]}." if linha and linha[0] else "Rodando."
+    estado = f"Pausado desde {linha[1]} por {linha[2]}." if linha and linha[0] else "Rodando."
+    return "\n".join(filter(None, (estado, pulsos.linha_de_estado(c, agora))))
 
 
 def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:

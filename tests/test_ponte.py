@@ -99,6 +99,21 @@ class PonteTests(unittest.TestCase):
         self.assertEqual([t for t, _ in self._enviados()],
                          ["Rodando.", f"Pausado desde {AGORA.isoformat(timespec='seconds')} por telegram."])
 
+    def test_estado_diz_quem_esta_sem_sinal_e_as_travas(self):
+        from core import pulsos
+        pulsos.bater(self.db, "despachante", AGORA - timedelta(minutes=10))
+        pulsos.bater(self.db, "coletor", AGORA - timedelta(minutes=10))  # dentro dos 75 min
+        self._msg(1, "/estado", minutos=2)
+        self._rodar()
+        pulsos.registrar_trava(self.db, "nucleo", AGORA, lenta=False)
+        pausa.pausar(self.db, "telegram", AGORA)
+        self._msg(2, "/estado", minutos=1)
+        self._rodar()
+        self.assertEqual([t for t, _ in self._enviados()], [
+            "Rodando.\nSem sinal: despachante (08:50).",
+            f"Pausado desde {AGORA.isoformat(timespec='seconds')} por telegram.\nSem sinal: despachante (08:50)."
+            "\nTravas do banco hoje: 1 bloqueios, 0 esperas lentas."])
+
     def test_espera_lenta_pela_trava_conta_para_a_ponte(self):
         from unittest import mock
         from core import pulsos
