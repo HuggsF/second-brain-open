@@ -23,6 +23,8 @@ MAX_TEXTO = 2000
 _TABELA = ("CREATE TABLE IF NOT EXISTS coletas (id INTEGER PRIMARY KEY AUTOINCREMENT, fonte TEXT NOT NULL,"
            " id_externo TEXT NOT NULL, quando TEXT NOT NULL, texto TEXT NOT NULL, UNIQUE (fonte, id_externo))")
 _OFFSET = "coletor-telegram-offset"
+_VISTO = "coletor-telegram-visto"
+SEM_UPDATES = timedelta(days=6)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -69,30 +71,40 @@ def recentes(db_path: Path, desde: datetime) -> list[tuple[str, str, str]]:
         c.close()
 
 
-def _offset(db_path: Path) -> int:
+def _posicao(db_path: Path, consumidor: str) -> int:
     c = banco.conectar(db_path)
     try:
-        linha = c.execute("SELECT evento_id FROM posicoes WHERE consumidor = ?", (_OFFSET,)).fetchone()
+        linha = c.execute("SELECT evento_id FROM posicoes WHERE consumidor = ?", (consumidor,)).fetchone()
         return int(linha[0]) if linha else 0
     finally:
         c.close()
 
 
-def _gravar_offset(db_path: Path, offset: int) -> None:
+def _gravar_posicoes(db_path: Path, valores: dict[str, int]) -> None:
     c = banco.conectar(db_path)
     try:
         with c:
-            c.execute("INSERT INTO posicoes (consumidor, evento_id) VALUES (?, ?) ON CONFLICT(consumidor)"
-                      " DO UPDATE SET evento_id = MAX(evento_id, excluded.evento_id)", (_OFFSET, offset))
+            for consumidor, valor in valores.items():
+                c.execute("INSERT INTO posicoes (consumidor, evento_id) VALUES (?, ?) ON CONFLICT(consumidor)"
+                          " DO UPDATE SET evento_id = excluded.evento_id", (consumidor, valor))
     finally:
         c.close()
 
 
+def _do_mantenedor(msg: dict, chat: str) -> bool:
+    """Escrita pelo próprio mantenedor no chat dele: nada de outro membro nem de mensagem encaminhada."""
+    return (str((msg.get("chat") or {}).get("id")) == chat and str((msg.get("from") or {}).get("id")) == chat
+            and not any(k in msg for k in ("forward_origin", "forward_date", "forward_from", "forward_from_chat")))
+
+
 def coletar_telegram(db_path: Path, agora: datetime, cliente: Optional[httpx.Client] = None) -> int:
-    """Mensagens de texto do chat do mantenedor ao bot; de outro chat, ignoradas. O offset só anda depois de gravar."""
+    """Mensagens de texto que o mantenedor escreveu ao bot. O offset só anda depois de gravar."""
     chat, token = avisos.credenciais()
     preparar(db_path)
-    offset = _offset(db_path)
+    offset = _posicao(db_path, _OFFSET)
+    visto = _posicao(db_path, _VISTO)
+    if visto and agora.timestamp() - visto > SEM_UPDATES.total_seconds():
+        offset = 0  # depois de uma semana sem updates o Bot API sorteia o próximo id; um offset velho o apagaria
     cliente = cliente or httpx.Client(timeout=30)
     try:
         resposta = cliente.get(f"{avisos._API}/bot{token}/getUpdates",
@@ -104,24 +116,29 @@ def coletar_telegram(db_path: Path, agora: datetime, cliente: Optional[httpx.Cli
     if resposta.status_code != 200:
         raise avisos.AvisoFalhou(f"Telegram respondeu {resposta.status_code}")
     try:
-        atualizacoes = resposta.json().get("result") or []
+        corpo = resposta.json()
     except ValueError:
         raise avisos.AvisoFalhou("Telegram respondeu algo que não é JSON") from None
-    itens, maior = [], offset - 1
+    atualizacoes = corpo.get("result") if isinstance(corpo, dict) else None
+    if not isinstance(atualizacoes, list):
+        raise avisos.AvisoFalhou("Telegram respondeu sem a lista de updates")
+    itens, maior = [], None
     for at in atualizacoes:
-        uid = at.get("update_id")
+        uid = at.get("update_id") if isinstance(at, dict) else None
         if not isinstance(uid, int):
             continue
-        maior = max(maior, uid)
-        msg = at.get("message") or {}
-        texto = msg.get("text")
-        if str((msg.get("chat") or {}).get("id")) != chat or not isinstance(texto, str) or texto.startswith("/"):
+        maior = uid if maior is None else max(maior, uid)
+        msg = at.get("message")
+        if not isinstance(msg, dict) or not _do_mantenedor(msg, chat):
+            continue
+        texto, mid = msg.get("text"), msg.get("message_id")
+        if not isinstance(texto, str) or texto.startswith("/") or not isinstance(mid, int):
             continue
         quando = datetime.fromtimestamp(int(msg.get("date") or 0), timezone.utc)
-        itens.append(("telegram", str(uid), _iso(quando), texto))
+        itens.append(("telegram", f"{chat}:{mid}", _iso(quando), texto))  # message_id não é sorteado como o update_id
     novas = guardar(db_path, itens, agora)
-    if maior >= offset:
-        _gravar_offset(db_path, maior + 1)
+    if maior is not None:
+        _gravar_posicoes(db_path, {_OFFSET: maior + 1, _VISTO: int(agora.timestamp())})
     return novas
 
 

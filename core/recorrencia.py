@@ -22,6 +22,7 @@ MAX_SUGESTOES = 3
 REPETIR_APOS = timedelta(days=30)
 _TABELA = "CREATE TABLE IF NOT EXISTS sugestoes (termo TEXT PRIMARY KEY, criada TEXT NOT NULL, arquivo TEXT NOT NULL)"
 _PREFIXO = re.compile(r"^[a-z]+(\([^)]*\))?!?:\s*")  # feat(x): de Conventional Commits
+_ENDERECO = re.compile(r"\b(?:https?://|www\.)\S+|\S+@\S+")
 _PALAVRA = re.compile(r"[a-z0-9][a-z0-9-]{3,}[a-z0-9]")
 # palavras comuns em português e verbos de mensagem de commit, que se repetem sem dizer assunto nenhum
 _COMUNS = set("""
@@ -30,7 +31,8 @@ fazer feito fica ficar isso mais mesmo muito nada nesse nessa onde outra outro p
 quando qual quem sobre sem todo toda todos tudo vamos voce voces tambem entre ate apos sempre nunca
 adiciona adicionar corrige corrigir atualiza atualizar remove remover ajusta ajustar cria criar muda mudar
 testes teste arquivo arquivos codigo commit merge branch revisao correcao correcoes docs
-""".split())
+quero queria preciso precisa amanha ontem hoje semana obrigado obrigada valeu beleza certo talvez
+https http github""".split())
 
 
 def _normal(texto: str) -> str:
@@ -38,7 +40,7 @@ def _normal(texto: str) -> str:
 
 
 def termos(texto: str) -> set[str]:
-    texto = _PREFIXO.sub("", _normal(texto).strip())
+    texto = _ENDERECO.sub(" ", _PREFIXO.sub("", _normal(texto).strip()))
     return {t for t in _PALAVRA.findall(texto) if t not in _COMUNS and not t.replace("-", "").isdigit()}
 
 
@@ -66,9 +68,9 @@ def detectar(db_path: Path, vault: Path, agora: datetime) -> list[Path]:
             if len(criados) >= MAX_SUGESTOES:
                 break
             with c:
-                ja = c.execute("SELECT 1 FROM sugestoes WHERE termo = ? AND criada > ?",
-                               (termo, (agora - REPETIR_APOS).isoformat())).fetchone()
-                if ja:
+                ja = c.execute("SELECT criada, arquivo FROM sugestoes WHERE termo = ?", (termo,)).fetchone()
+                # não repete em 30 dias, nem enquanto a anterior está no inbox sem resposta
+                if ja and (ja[0] > (agora - REPETIR_APOS).isoformat() or (vault / ja[1]).exists()):
                     continue
                 fontes = sorted({e.split(",")[0] for e in exemplos[termo]})
                 corpo = (f"\"{termo}\" apareceu em {len(dias[termo])} dias diferentes dos últimos {JANELA_DIAS}"
@@ -91,6 +93,9 @@ def utilidade(vault: Path, agora: datetime, dias: int = 30) -> tuple[int, int, i
     desde = (agora - timedelta(days=dias)).astimezone(timezone.utc).isoformat()
     aprovadas = respondidas = pendentes = 0
     for caminho in Path(vault).rglob("*.md"):
+        partes = caminho.relative_to(vault).parts
+        if any(p.startswith(".") for p in partes):  # .trash, .obsidian
+            continue
         try:
             if f"origem: {ORIGEM}" not in caminho.read_text(encoding="utf-8"):
                 continue
@@ -99,10 +104,13 @@ def utilidade(vault: Path, agora: datetime, dias: int = 30) -> tuple[int, int, i
             continue
         if dados.get("origem") != ORIGEM or str(dados.get("coletado_em", "")) < desde:
             continue
-        status = dados.get("status")
-        if status == "proposta":
-            pendentes += 1
-        elif status in ("ativo", "recusada"):
+        # a pasta diz a resposta: o status de uma nota aprovada pode mudar depois (arquivada, por exemplo)
+        if partes[0] == inbox.PASTA:
+            if inbox.RECUSADAS in partes:
+                respondidas += 1
+            else:
+                pendentes += dados.get("status") == "proposta"
+        else:
             respondidas += 1
-            aprovadas += status == "ativo"
+            aprovadas += 1
     return aprovadas, respondidas, pendentes

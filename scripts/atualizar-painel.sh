@@ -143,7 +143,8 @@ fi
 # e por semana na outbox impede mensagem repetida, então Persistent pode recuperar um disparo perdido.
 if [ -f "$DESPACHANTE_ENV" ]; then
   for nome in briefing:"briefing enviar":"*-*-* 07:30:00 America/Sao_Paulo" \
-              relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo"               coletor:"coletor rodar":"*-*-* *:15:00"; do
+              relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo" \
+              coletor:"coletor rodar":"*-*-* *:15:00"; do
     unidade=${nome%%:*}; resto=${nome#*:}; comando=${resto%%:*}; quando=${resto#*:}
     cat > /etc/systemd/system/huggsos-$unidade.service <<EOF
 [Unit]

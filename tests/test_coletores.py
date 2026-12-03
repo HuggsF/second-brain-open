@@ -45,9 +45,10 @@ class TelegramTests(Base):
 
     def test_so_texto_do_chat_do_mantenedor_e_offset_anda(self):
         ats = [
-            {"update_id": 10, "message": {"chat": {"id": 42}, "date": _ts(1), "text": "lembrar do backup do vault"}},
+            {"update_id": 10, "message": {"message_id": 7, "chat": {"id": 42}, "from": {"id": 42}, "date": _ts(1),
+                                          "text": "lembrar do backup do vault"}},
             {"update_id": 11, "message": {"chat": {"id": 99}, "date": _ts(1), "text": "estranho"}},
-            {"update_id": 12, "message": {"chat": {"id": 42}, "date": _ts(1), "text": "/start"}},
+            {"update_id": 12, "message": {"chat": {"id": 42}, "from": {"id": 42}, "date": _ts(1), "text": "/start"}},
             {"update_id": 13, "message": {"chat": {"id": 42}, "date": _ts(1), "photo": []}},
         ]
         pedidos = []
@@ -67,6 +68,36 @@ class TelegramTests(Base):
         pedidos = []
         coletores.coletar_telegram(self.db, AGORA, self._cliente([], pedidos))
         self.assertEqual(pedidos[0]["offset"], "0")
+
+    def test_depois_de_uma_semana_sem_updates_volta_ao_offset_zero(self):
+        # o Bot API sorteia o próximo update_id depois de uma semana: um offset velho e alto apagaria as mensagens
+        msg = lambda uid, mid, dias: {"update_id": uid, "message": {"message_id": mid, "chat": {"id": 42},
+                                      "from": {"id": 42}, "date": _ts(dias), "text": f"nota {mid}"}}
+        pedidos = []
+        coletores.coletar_telegram(self.db, AGORA - timedelta(days=8), self._cliente([msg(900, 1, 8)], pedidos))
+        coletores.coletar_telegram(self.db, AGORA - timedelta(days=2), self._cliente([], pedidos))
+        self.assertEqual(pedidos[1]["offset"], "901")  # dentro da semana: segue
+        self.assertEqual(coletores.coletar_telegram(self.db, AGORA, self._cliente([msg(5, 2, 0)], pedidos)), 1)
+        self.assertEqual(pedidos[2]["offset"], "0")
+        coletores.coletar_telegram(self.db, AGORA, self._cliente([], pedidos))
+        self.assertEqual(pedidos[3]["offset"], "6")
+
+    def test_encaminhada_ou_de_outra_pessoa_fica_fora(self):
+        base = {"chat": {"id": 42}, "date": _ts(1), "text": "texto de alguém"}
+        ats = [{"update_id": 1, "message": {**base, "message_id": 1, "from": {"id": 7}}},
+               {"update_id": 2, "message": {**base, "message_id": 2, "from": {"id": 42},
+                                            "forward_origin": {"type": "user"}}},
+               {"update_id": 3, "message": {**base, "message_id": 3, "from": {"id": 42}, "forward_date": 1}}]
+        self.assertEqual(coletores.coletar_telegram(self.db, AGORA, self._cliente(ats, [])), 0)
+
+    def test_resposta_com_formato_estranho_vira_falha_limpa(self):
+        for corpo in ([1, 2], {"ok": True, "result": "x"}, {"ok": True, "result": [1]}):
+            cliente = httpx.Client(transport=httpx.MockTransport(lambda r, c=corpo: httpx.Response(200, json=c)))
+            if corpo == {"ok": True, "result": [1]}:
+                self.assertEqual(coletores.coletar_telegram(self.db, AGORA, cliente), 0)
+                continue
+            with self.assertRaises(AvisoFalhou):
+                coletores.coletar_telegram(self.db, AGORA, cliente)
 
     def test_retencao_de_30_dias(self):
         coletores.guardar(self.db, [("telegram", "1", (AGORA - timedelta(days=31)).isoformat(), "velha"),
@@ -98,6 +129,17 @@ class RecorrenciaTests(Base):
         self.assertEqual(recorrencia.termos("fix(briefing): corrige a concordância para todos"),
                          {"concordancia"})
 
+    def test_termos_sem_links_nem_conversa(self):
+        self.assertEqual(recorrencia.termos("olha isso https://github.com/x/y quero ver amanha www.site.com.br"), set())
+
+    def test_proposta_pendente_nao_e_repetida(self):
+        self._coletas([("backup", d) for d in (1, 2, 3)])
+        self.assertEqual(len(recorrencia.detectar(self.db, self.vault, AGORA)), 1)
+        depois = AGORA + timedelta(days=31)
+        coletores.guardar(self.db, [("telegram", f"n{d}", (depois - timedelta(days=d)).isoformat(), "backup")
+                                    for d in (1, 2, 3)], depois)
+        self.assertEqual(recorrencia.detectar(self.db, self.vault, depois), [])  # a primeira segue sem resposta
+
     def test_tres_dias_viram_sugestao_dois_nao_e_nao_repete(self):
         self._coletas([("backup do vault falhou", 1), ("ver backup amanhã", 2), ("backup ok?", 3),
                        ("reunião com fornecedor", 1), ("fornecedor ligou", 2),
@@ -125,6 +167,12 @@ class RecorrenciaTests(Base):
         inbox.propor(self.vault, "outra", "Assunto recorrente: x", "corpo", agora=AGORA)  # outra origem não conta
         self.assertEqual(recorrencia.utilidade(self.vault, AGORA), (1, 2, 1))
         self.assertEqual(recorrencia.utilidade(self.vault, AGORA + timedelta(days=31)), (0, 0, 0))
+        nota = next((self.vault / "notas").glob("*.md"))
+        nota.write_text(nota.read_text(encoding="utf-8").replace("status: ativo", "status: arquivada"), encoding="utf-8")
+        lixeira = self.vault / ".trash"
+        lixeira.mkdir()
+        (lixeira / "x.md").write_text(nota.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(recorrencia.utilidade(self.vault, AGORA), (1, 2, 1))  # status mudado conta; lixeira não
 
 
 
