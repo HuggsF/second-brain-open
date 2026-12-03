@@ -32,7 +32,15 @@ chat=$(printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$token" \
 r = json.load(sys.stdin).get("result", [])
 ids = [u["message"]["chat"]["id"] for u in r if u.get("message", {}).get("chat", {}).get("type") == "private"]
 print(ids[-1] if ids else "")') || { echo "o Telegram recusou o token ou não respondeu" >&2; exit 1; }
-[ -n "$chat" ] || { echo "nenhuma mensagem ao bot encontrada; mande uma e rode de novo" >&2; exit 1; }
+if [ -z "$chat" ]; then
+  # outro programa lendo o mesmo bot (webhook ou getUpdates) engole as mensagens antes daqui
+  gancho=$(printf 'url = "https://api.telegram.org/bot%s/getWebhookInfo"\n' "$token" \
+    | curl -fsS --max-time 20 -K - | python3 -c 'import json, sys; print(json.load(sys.stdin)["result"].get("url") or "")' || true)
+  [ -n "$gancho" ] && echo "aviso: este bot entrega as mensagens para um webhook de outro programa; use um bot só do HuggsOS"
+  echo "Nenhuma mensagem ao bot encontrada."
+  read -rp "Digite o id numérico do seu usuário no Telegram (ou Enter para sair): " chat
+  [[ "$chat" =~ ^-?[0-9]{1,20}$ ]] || { echo "sem id do chat; nada foi gravado" >&2; exit 1; }
+fi
 
 install -o "$DONO" -g "$DONO" -m 600 /dev/null "$TOKEN_ARQ"
 printf '%s\n' "$token" > "$TOKEN_ARQ"
@@ -43,7 +51,8 @@ printf 'HUGGSOS_LINK_BASE=%s\nHUGGSOS_TELEGRAM_CHAT=%s\nTELEGRAM_TOKEN_ARQUIVO=%
 echo "gravados: $TOKEN_ARQ (0600) e $ENV_ARQ"
 
 echo "mandando um aviso de teste pelo código do despachante..."
-sudo -u "$DONO" env -i PATH=/usr/bin:/bin HOME="$RUNTIME" \
-  HUGGSOS_TELEGRAM_CHAT="$chat" TELEGRAM_TOKEN_ARQUIVO="$TOKEN_ARQ" \
-  bash -c "cd '$APP' && .venv/bin/python -c 'from core import avisos; avisos.enviar(\"HuggsOS: aviso de teste do despachante.\")'"
+if ! sudo -u "$DONO" env -i PATH=/usr/bin:/bin HOME="$RUNTIME"   HUGGSOS_TELEGRAM_CHAT="$chat" TELEGRAM_TOKEN_ARQUIVO="$TOKEN_ARQ"   bash -c "cd '$APP' && .venv/bin/python -c 'from core import avisos; avisos.enviar(\"HuggsOS: aviso de teste do despachante.\")'"; then
+  echo "o teste não saiu. Com 403, abra o bot no Telegram, toque em Iniciar e rode de novo." >&2
+  exit 1
+fi
 echo "ok: o teste saiu. Rode o atualizar-painel.sh para instalar o despachante."
