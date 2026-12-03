@@ -148,12 +148,15 @@ if [ "$PONTE" = 1 ]; then COLETOR="coletor rodar --sem-telegram"; fi
 # e por semana na outbox impede mensagem repetida, então Persistent pode recuperar um disparo perdido.
 # Vigia a cada 5 min: avisa direto pelo Telegram o serviço que parou de bater o pulso.
 # Descoberta de hora em hora, aos 20 min para não coincidir com o coletor: abre demandas em intake, sem triagem.
+# Orquestrador a cada 10 min: política e envio da fase ao dono pelo relay. O socket do relay é do grupo $DONO, que já é o
+# grupo destas unidades (como na ponte). Os donos ligados vêm de HUGGSOS_DONOS no $DESPACHANTE_ENV (vazio: não envia).
+# Digest às 8h: só enfileira, com chave por dia; o despachante entrega.
 if [ -f "$DESPACHANTE_ENV" ]; then
   for nome in briefing:"briefing enviar":"*-*-* 07:30:00 America/Sao_Paulo" \
               relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo" \
               "coletor:$COLETOR:*-*-* *:15:00" \
               vigia:"vigia":"*-*-* *:0/5:00" \
-              descoberta:"descoberta rodar":"*-*-* *:20:00"; do
+              descoberta:"descoberta rodar":"*-*-* *:20:00"               orquestrador:"orquestrador volta":"*-*-* *:0/10:00"               digest:"digest enviar":"*-*-* 08:00:00 America/Sao_Paulo"; do
     unidade=${nome%%:*}; resto=${nome#*:}; comando=${resto%%:*}; quando=${resto#*:}
     cat > /etc/systemd/system/huggsos-$unidade.service <<EOF
 [Unit]
@@ -319,7 +322,7 @@ if [ "$PONTE" = 1 ]; then
   systemctl restart huggsos-ponte
 fi
 if [ -f "$DESPACHANTE_ENV" ]; then
-  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer huggsos-vigia.timer huggsos-descoberta.timer
+  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer huggsos-vigia.timer huggsos-descoberta.timer     huggsos-orquestrador.timer huggsos-digest.timer
 fi
 systemctl enable --quiet huggsos-painel
 systemctl restart cerebro-mcp huggsos-painel
