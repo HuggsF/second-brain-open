@@ -42,8 +42,8 @@ def _variavel(nome: str) -> str:
     return valor
 
 
-def enviar(texto: str, cliente: httpx.Client | None = None, botao: tuple[str, str] | None = None) -> None:
-    """*botao* (rótulo, https) vira um botão de link embaixo da mensagem."""
+def credenciais() -> tuple[str, str]:
+    """(chat, token) do bot; o token nunca aparece em mensagem de erro."""
     chat = _variavel("HUGGSOS_TELEGRAM_CHAT")
     if not _CHAT.match(chat):
         raise AvisoFalhou("HUGGSOS_TELEGRAM_CHAT tem de ser o id numérico do chat")
@@ -53,6 +53,12 @@ def enviar(texto: str, cliente: httpx.Client | None = None, botao: tuple[str, st
         raise AvisoFalhou("arquivo do token do Telegram ilegível") from None
     if not _TOKEN.match(token):
         raise AvisoFalhou("o arquivo do token do Telegram não tem um token de bot")
+    return chat, token
+
+
+def enviar(texto: str, cliente: httpx.Client | None = None, botao: tuple[str, str] | None = None) -> None:
+    """*botao* (rótulo, https) vira um botão de link embaixo da mensagem."""
+    chat, token = credenciais()
     corpo = {"chat_id": chat, "text": texto, "disable_web_page_preview": True}
     if botao:
         rotulo, url = botao

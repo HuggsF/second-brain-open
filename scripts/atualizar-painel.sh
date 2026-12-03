@@ -138,11 +138,12 @@ ReadWritePaths=$BASE
 WantedBy=multi-user.target
 EOF
 fi
+# Coletor de hora em hora (Fase 7): lê as mensagens do mantenedor ao bot e os commits do app, e propõe assuntos.
 # Briefing às 7h30 e relatório no domingo às 20h (Fase 6): só enfileiram; o despachante entrega. A chave por dia
 # e por semana na outbox impede mensagem repetida, então Persistent pode recuperar um disparo perdido.
 if [ -f "$DESPACHANTE_ENV" ]; then
   for nome in briefing:"briefing enviar":"*-*-* 07:30:00 America/Sao_Paulo" \
-              relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo"; do
+              relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo"               coletor:"coletor rodar":"*-*-* *:15:00"; do
     unidade=${nome%%:*}; resto=${nome#*:}; comando=${resto%%:*}; quando=${resto#*:}
     cat > /etc/systemd/system/huggsos-$unidade.service <<EOF
 [Unit]
@@ -157,6 +158,9 @@ Environment=BRAIN_PROFILES_DIR=$BASE/perfis
 Environment=BRAIN_PROFILE=pessoal
 Environment=BRAIN_FICHAS_DIR=$FICHAS
 Environment=BRAIN_DEMANDS_DB=$BANCO
+Environment=BRAIN_VAULT_DIR=$BASE/vault
+Environment=HUGGSOS_REPOS=$APP
+EnvironmentFile=$DESPACHANTE_ENV
 UMask=0007
 ExecStart=$VENV/bin/python $APP/cli.py $comando
 NoNewPrivileges=true
@@ -180,7 +184,7 @@ EOF
 fi
 systemctl daemon-reload
 if [ -f "$DESPACHANTE_ENV" ]; then
-  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer
+  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer
 fi
 systemctl enable --quiet huggsos-painel
 systemctl restart cerebro-mcp huggsos-painel
@@ -194,7 +198,7 @@ for _ in $(seq 1 30); do [ -S "$SOQUETE" ] && break; sleep 0.5; done
 
 echo "== 5. verificações"
 falhou=0
-systemctl list-timers --no-pager 'huggsos-*' | sed -n '1,4p'
+systemctl list-timers --no-pager 'huggsos-*' | sed -n '1,5p'
 for s in huggsos-painel cerebro-mcp; do
   printf '%-16s %s\n' "$s" "$(systemctl is-active "$s" || true)"
   [ "$(systemctl is-active "$s" || true)" = active ] || falhou=1

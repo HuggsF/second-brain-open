@@ -1249,6 +1249,48 @@ def agente_rodar(uma_vez, intervalo):
         time.sleep(intervalo)
 
 
+@cli.group("coletor")
+def coletor_grupo():
+    """Coletores (Telegram e commits) e sugestões por recorrência (Fase 7)."""
+
+
+@coletor_grupo.command("rodar")
+def coletor_rodar():
+    """Coleta as mensagens do mantenedor ao bot e os commits de HUGGSOS_REPOS, e propõe os assuntos recorrentes."""
+    from datetime import datetime, timezone
+    from core import coletores, recorrencia
+    from core.avisos import AvisoFalhou
+    agora = datetime.now(timezone.utc)
+    falhou = False
+    try:
+        click.echo(f"telegram: {coletores.coletar_telegram(settings.demands_db, agora)} mensagens novas")
+    except AvisoFalhou as exc:
+        click.echo(f"telegram: não coletou ({exc})", err=True)
+        falhou = True
+    click.echo(f"commits: {coletores.coletar_commits(settings.demands_db, coletores.repos_configurados(), agora)} novos")
+    criadas = recorrencia.detectar(settings.demands_db, settings.vault_dir, agora)
+    click.echo(f"sugestões novas: {len(criadas)}")
+    if falhou:
+        raise SystemExit(1)
+
+
+@coletor_grupo.command("utilidade")
+@click.option("--dias", default=30, show_default=True, type=click.IntRange(1, 365))
+@click.option("--minimo", default=0.5, show_default=True, type=float, help="Sai 1 abaixo disto")
+def coletor_utilidade(dias, minimo):
+    """Sugestões aprovadas sobre respondidas; o portão da Fase 7 é 50%."""
+    from datetime import datetime, timezone
+    from core import recorrencia
+    aprovadas, respondidas, pendentes = recorrencia.utilidade(settings.vault_dir, datetime.now(timezone.utc), dias)
+    if not respondidas:
+        click.echo(f"nenhuma sugestão respondida nos últimos {dias} dias ({pendentes} pendentes)")
+        raise SystemExit(2)
+    click.echo(f"{aprovadas} de {respondidas} sugestões úteis ({aprovadas / respondidas:.0%}), {pendentes} pendentes;"
+               f" mínimo {minimo:.0%}")
+    if aprovadas / respondidas < minimo:
+        raise SystemExit(1)
+
+
 @cli.group("briefing")
 def briefing_grupo():
     """Briefing diário (até 5 itens) e relatório semanal pelo Telegram (Fase 6)."""
