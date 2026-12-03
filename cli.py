@@ -1370,6 +1370,33 @@ def vigia_cmd(so_estado):
         raise SystemExit(1)
 
 
+@cli.group("descoberta")
+def descoberta_grupo():
+    """Descoberta (camada 2): sinais medidos viram demandas em intake, sem triagem; nada anda sozinho."""
+
+
+@descoberta_grupo.command("rodar")
+def descoberta_rodar():
+    """Abre as demandas dos sinais novos (timer de hora em hora) e imprime os ids."""
+    from datetime import datetime, timezone
+    from core import descoberta, pulsos
+    svc, _ = _servico_demandas()
+    for dem in descoberta.rodar(svc, settings.demands_db, datetime.now(timezone.utc)):
+        click.echo(dem)
+    pulsos.bater(settings.demands_db, "descoberta", datetime.now(timezone.utc))
+
+
+@descoberta_grupo.command("sinais")
+def descoberta_sinais():
+    """Lista os sinais de cada fonte com a chave (origem/assunto), sem gravar nada."""
+    from datetime import datetime, timezone
+    from core import descoberta
+    from core.nucleo import banco
+    banco.preparar(settings.demands_db)
+    for s in descoberta.sinais(settings.demands_db, datetime.now(timezone.utc)):
+        click.echo(f"{s.origem}/{s.assunto}: {s.titulo}")
+
+
 @cli.group("coletor")
 def coletor_grupo():
     """Coletores (Telegram e commits) e sugestões por recorrência (Fase 7)."""
