@@ -77,7 +77,7 @@ def entregador(confirmacoes: Confirmacoes, enviar_aviso: Callable, link_base: st
 def entregador_de_mensagem(enviar_aviso: Callable):
     """Mensagem do agente ao mantenedor (já aprovada por ele na execução): texto puro, sem link."""
     def entregar(it) -> None:
-        texto = MODELOS["mensagem"].format(texto=str(it.dados.get("texto") or "")[:1000])
+        texto = MODELOS["mensagem"].format(texto=str(it.dados.get("texto") or "")[:500])
         try:
             enviar_aviso(texto)
         except AvisoFalhou as exc:

@@ -31,7 +31,8 @@ export const api = {
   mudarFase: (id, fase, motivo) => postar(`${demanda(id)}/fase`, { fase, motivo }),
   acao: (id, acao, motivo) => postar(`${demanda(id)}/${acao}`, { motivo }),
   execucoes: () => pedir("/api/execucoes"),
-  responderExecucao: (id, resposta) => postar(`/api/execucoes/${encodeURIComponent(id)}/responder`, { resposta }),
+  responderExecucao: (id, resposta, passo) =>
+    postar(`/api/execucoes/${encodeURIComponent(id)}/responder`, { resposta, passo }),
   confirmacao: (codigo) => pedir(`/api/confirmacoes/${encodeURIComponent(codigo)}`),
   responder: (codigo, corpo) => postar(`/api/confirmacoes/${encodeURIComponent(codigo)}`, corpo),
 };

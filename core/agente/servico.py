@@ -27,27 +27,44 @@ def ferramentas_padrao(buscar: Callable[[str], list[str]]) -> list[Ferramenta]:
         Ferramenta("buscar_notas", ToolClass.READ, 'busca nas notas do mantenedor; argumentos {"pergunta": "..."}',
                    executar=busca),
         Ferramenta("avisar_mantenedor", ToolClass.EXTERNAL_SEND,
-                   'manda uma mensagem curta ao mantenedor no Telegram; argumentos {"texto": "..."}',
+                   'manda uma mensagem curta (até 500 caracteres) ao mantenedor no Telegram; argumentos {"texto": "..."}',
                    efeito=EFEITO_MENSAGEM),
     ]
 
 
-def gasto_de_hoje(db_path: Path, agora: datetime) -> float:
-    """O que as execuções já gastaram hoje (liquidado pelo real, incerto pelo estimado)."""
+def gasto_desde(db_path: Path, inicio: str) -> float:
+    """O que as execuções gastaram desde *inicio* (liquidado pelo real, incerto pelo estimado)."""
     c = banco.conectar(db_path)
     try:
         return float(c.execute("SELECT COALESCE(SUM(real), 0) FROM reservas WHERE status IN ('liquidada', 'incerta')"
-                               " AND criada >= ?", (agora.strftime("%Y-%m-%dT00:00:00"),)).fetchone()[0])
+                               " AND criada >= ?", (inicio,)).fetchone()[0])
     finally:
         c.close()
 
 
+def gasto_de_hoje(db_path: Path, agora: datetime) -> float:
+    return gasto_desde(db_path, agora.strftime("%Y-%m-%dT00:00:00"))
+
+
 def disponivel(db_path: Path, tracker, agora: datetime) -> float:
-    """Sem orçamento no perfil, nada pago passa sozinho (0): cada chamada pede o ok."""
+    """Sem orçamento no perfil, nada pago passa sozinho (0): cada chamada pede o ok.
+
+    shortcut: o gasto do agente fica em `reservas` e sai daqui, mas não entra no tracker do perfil; as outras
+    tarefas pagas do perfil não o enxergam. Gravar no tracker quando elas rodarem junto com o agente no VPS.
+    """
     if tracker is None:
         return 0.0
     st = tracker.status()
-    return max(0.0, min(st.daily_remaining, st.monthly_remaining) - gasto_de_hoje(db_path, agora))
+    dia = st.daily_remaining - gasto_de_hoje(db_path, agora)
+    mes = st.monthly_remaining - gasto_desde(db_path, agora.strftime("%Y-%m-01T00:00:00"))
+    return max(0.0, min(dia, mes))
+
+
+def preco_da_chamada(cliente, feito) -> float:
+    """US$ de uma chamada pela tabela (por milhão de tokens) do provedor que respondeu; sem provedor, 0."""
+    spec = getattr(cliente, "last_provider", None)
+    preco = getattr(spec, "price", None) or {}
+    return (feito.tokens_in * float(preco.get("input", 0)) + feito.tokens_out * float(preco.get("output", 0))) / 1e6
 
 
 def pedir(db_path: Path, objetivo: str, agora: datetime, demanda: str = "") -> int:
@@ -64,4 +81,4 @@ def rodar_uma(db_path: Path, dono: str, fabricar: Callable[[str], Agente], track
     if ex is None:
         return None
     agente = fabricar(str(ex.checkpoint.get("objetivo") or ""))
-    return motor.rodar(db_path, ex.id, dono, agente.proximo, disponivel(db_path, tracker, agora()), agora=agora)
+    return motor.rodar(db_path, ex.id, dono, agente.proximo, lambda: disponivel(db_path, tracker, agora()), agora=agora)

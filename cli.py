@@ -1238,8 +1238,9 @@ def agente_rodar(uma_vez, intervalo):
     dono = f"{socket.gethostname()}:{os.getpid()}"
     while True:
         try:
-            while (ex := servico.rodar_uma(settings.demands_db, dono, lambda obj: Agente(obj, ferramentas, cliente, modelo),
-                                           tracker)) is not None:
+            while (ex := servico.rodar_uma(settings.demands_db, dono, lambda obj: Agente(
+                    obj, ferramentas, cliente, modelo, preco=lambda f: servico.preco_da_chamada(cliente, f)),
+                    tracker)) is not None:
                 click.echo(f"agente: execução {ex.id} {ex.estado.value}{' (' + ex.motivo + ')' if ex.motivo else ''}")
         except Exception as exc:  # uma execução ruim não derruba o executor
             click.echo(f"agente: ciclo falhou ({type(exc).__name__}: {exc})", err=True)

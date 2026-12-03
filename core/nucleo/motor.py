@@ -75,7 +75,7 @@ def _parar(exs: Execucoes, ex: Execucao, dono: str, passo: Passo, por: str, moti
 
 
 def responder(db_path: Path, execucao_id: int, resposta: str, quem: str, agora: datetime,
-              codigo: Optional[str] = None, motivo: str = "") -> Execucao:
+              codigo: Optional[str] = None, motivo: str = "", passo_esperado: Optional[str] = None) -> Execucao:
     """Aplica a resposta do mantenedor a uma execução parada; outra instância a toma depois com `tomar`.
 
     Com *codigo*, a resposta do link é gravada na mesma transação: ou as duas ficam, ou nenhuma.
@@ -86,6 +86,8 @@ def responder(db_path: Path, execucao_id: int, resposta: str, quem: str, agora: 
         raise TransicaoInvalida(f"execução {execucao_id} não espera aprovação ({ex.estado.value})")
     parado = ex.checkpoint.get("_parado") or {}
     passo = parado.get("passo", "")
+    if passo_esperado is not None and passo_esperado != passo:
+        raise TransicaoInvalida(f"a execução {execucao_id} agora espera outro passo ({passo})")
     chave = _chave(execucao_id, passo)
     cp = {k: v for k, v in ex.checkpoint.items() if k != "_parado"}
     por = parado.get("por")
@@ -109,7 +111,8 @@ def responder(db_path: Path, execucao_id: int, resposta: str, quem: str, agora: 
         else:
             reservas.devolver(c, chave, agora)
     para = Estado.EM_EXECUCAO if resposta == "aprovada" else Estado.RECUSADA
-    return exs.mudar(execucao_id, para, quem, agora, motivo=resposta, checkpoint=cp, efeitos=aplicar)
+    return exs.mudar(execucao_id, para, quem, agora, motivo=resposta, checkpoint=cp, efeitos=aplicar,
+                     checkpoint_lido=ex.checkpoint)
 
 
 def expirar_paradas(db_path: Path, agora: datetime) -> int:
@@ -140,7 +143,7 @@ def expirar_paradas(db_path: Path, agora: datetime) -> int:
 
 
 def rodar(db_path: Path, execucao_id: int, dono: str,
-          passos: list[Passo] | Callable[[dict], Optional[Passo]], disponivel_usd: float,
+          passos: list[Passo] | Callable[[dict], Optional[Passo]], disponivel_usd: float | Callable[[], float],
           agora: Callable[[], datetime] = _agora, gancho: Callable[[str], None] = lambda ponto: None) -> Execucao:
     """Roda até concluir, parar para aprovação ou falhar. Quem chama já tomou a execução (lease em *dono*).
 
@@ -174,7 +177,9 @@ def rodar(db_path: Path, execucao_id: int, dono: str,
             if aberta == "reservada":
                 return _parar(exs, ex, dono, proximo, "queda",
                               "a chamada paga pode ter acontecido antes da queda", agora())
-            limite = float("inf") if proximo.nome in ex.checkpoint.get("_sem_teto", []) else disponivel_usd
+            # relido a cada passo: o que a própria execução já liquidou sai do disponível
+            atual = disponivel_usd() if callable(disponivel_usd) else disponivel_usd
+            limite = float("inf") if proximo.nome in ex.checkpoint.get("_sem_teto", []) else atual
             try:
                 exs.salvar(execucao_id, dono, ex.checkpoint, agora(), efeitos=lambda c: reservas.reservar(
                     c, chave, proximo.estimativa_usd, limite, agora(), execucao_id))

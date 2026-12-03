@@ -117,14 +117,20 @@ class Execucoes:
 
     def mudar(self, id: int, para: Estado, quem: str, agora: datetime, motivo: str = "",
               checkpoint: Optional[dict] = None, dono: Optional[str] = None,
-              efeitos: Optional[Callable[[sqlite3.Connection], None]] = None) -> Execucao:
-        """Transição (e checkpoint, e efeitos) numa transação só. Com *dono*, exige o lease vivo."""
+              efeitos: Optional[Callable[[sqlite3.Connection], None]] = None,
+              checkpoint_lido: Optional[dict] = None) -> Execucao:
+        """Transição (e checkpoint, e efeitos) numa transação só. Com *dono*, exige o lease vivo.
+
+        Com *checkpoint_lido*, recusa se a execução mudou desde aquela leitura (outra parada, outra resposta).
+        """
         c = banco.conectar(self._db)
         try:
             with c:
                 c.execute("BEGIN IMMEDIATE")
                 ex = self._ler(c, id)
                 self._conferir_dono(ex, dono, agora)
+                if checkpoint_lido is not None and ex.checkpoint != checkpoint_lido:
+                    raise TransicaoInvalida(f"execução {id} mudou desde a leitura")
                 self._mudar(c, id, ex.estado, para, quem, agora, motivo)
                 if checkpoint is not None:
                     c.execute("UPDATE execucoes SET checkpoint = ? WHERE id = ?", (json.dumps(checkpoint), id))

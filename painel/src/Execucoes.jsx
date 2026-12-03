@@ -14,11 +14,11 @@ export function Execucoes() {
     carregar();
   }, []);
 
-  async function responder(id, resposta) {
+  async function responder(id, resposta, passo) {
     setOcupado(true);
     setErro("");
     try {
-      await api.responderExecucao(id, resposta);
+      await api.responderExecucao(id, resposta, passo);
       await carregar();
     } catch (e) {
       setErro(e.message);
@@ -40,10 +40,13 @@ export function Execucoes() {
             <strong>{ex.objetivo || ex.tipo}</strong>
           </button>
           {ex.motivo && <p className="dica">{ex.motivo}</p>}
+          {ex.parado && ex.historico.length > 0 && !("observacao" in ex.historico[ex.historico.length - 1]) && (
+            <pre className="pendente">{ex.historico[ex.historico.length - 1].argumentos}</pre>
+          )}
           {ex.estado === "aguardando_aprovacao" && (
             <div className="acoes">
-              <button className="aprovar" disabled={ocupado} onClick={() => responder(ex.id, "aprovada")}>Aprovar</button>
-              <button className="recusar" disabled={ocupado} onClick={() => responder(ex.id, "recusada")}>Recusar</button>
+              <button className="aprovar" disabled={ocupado} onClick={() => responder(ex.id, "aprovada", ex.parado)}>Aprovar</button>
+              <button className="recusar" disabled={ocupado} onClick={() => responder(ex.id, "recusada", ex.parado)}>Recusar</button>
             </div>
           )}
           {aberta === ex.id && (

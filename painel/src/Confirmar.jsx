@@ -75,6 +75,9 @@ export default function Confirmar({ codigo }) {
         <p className="item-meta">Ação esperando você · vence em {new Date(dados.expira).toLocaleString("pt-BR")}</p>
         <h1>{dados.demanda || `Execução ${dados.execucao_id ?? ""}`}</h1>
         <p>{dados.descricao}</p>
+        {dados.pendente && (
+          <pre className="pendente">{dados.pendente.ferramenta} {dados.pendente.argumentos}</pre>
+        )}
         {dados.custo > 0 && <p className="dica">Custo estimado: US$ {dados.custo.toFixed(4)}</p>}
         {erro && <p className="aviso" role="alert">{erro}</p>}
         <div className="acoes">

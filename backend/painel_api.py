@@ -486,8 +486,14 @@ async def confirmacao(request: Request) -> JSONResponse:
         return aberta
     _, conf, svc, d, triagem = aberta
     if conf.tipo == "acao":
+        pendente = None
+        if conf.execucao_id is not None:  # o que será feito, inteiro, para o ok cobrir tudo o que sai
+            historico = Execucoes(settings.demands_db).ler(conf.execucao_id).checkpoint.get("historico") or []
+            if historico and "observacao" not in historico[-1]:
+                pendente = {"ferramenta": historico[-1].get("ferramenta"), "argumentos": historico[-1].get("argumentos")}
         return JSONResponse({"tipo": "acao", "descricao": conf.descricao, "demanda": conf.demanda,
-                             "execucao_id": conf.execucao_id, "custo": conf.custo_reservado, "expira": conf.expira})
+                             "execucao_id": conf.execucao_id, "custo": conf.custo_reservado, "expira": conf.expira,
+                             "pendente": pendente})
     return JSONResponse({"tipo": conf.tipo, "demanda": _cartao(d), "triagem": triagem,
                          "caminho": _caminho(svc, d), "expira": conf.expira})
 
@@ -578,6 +584,7 @@ def _execucao_json(ex, criada: str, atualizada: str) -> Dict[str, Any]:
                                                        "observacao", "resposta")} for h in cp.get("historico", [])]
     return {"id": ex.id, "tipo": ex.tipo, "demanda": ex.demanda, "estado": ex.estado.value, "motivo": ex.motivo,
             "objetivo": str(cp.get("objetivo") or ""), "historico": historico, "criada": criada,
+            "parado": (cp.get("_parado") or {}).get("passo") if ex.estado.value == "aguardando_aprovacao" else None,
             "atualizada": atualizada}
 
 
@@ -594,11 +601,14 @@ async def responder_execucao(request: Request) -> JSONResponse:
         eid = int(request.path_params["id"])
     except ValueError:
         return JSONResponse({"erro": "execução não encontrada"}, status_code=404)
-    resposta = corpo.get("resposta")
+    resposta, passo = corpo.get("resposta"), corpo.get("passo")
     if resposta not in ("aprovada", "recusada"):
         return JSONResponse({"erro": "resposta deve ser aprovada ou recusada"}, status_code=400)
+    if not isinstance(passo, str) or not passo:
+        return JSONResponse({"erro": "diga qual parada você está respondendo"}, status_code=400)
     try:
-        motor.responder(settings.demands_db, eid, resposta, ATOR, _agora(), motivo=_motivo(corpo, False))
+        motor.responder(settings.demands_db, eid, resposta, ATOR, _agora(), motivo=_motivo(corpo, False),
+                        passo_esperado=passo)
     except KeyError:
         return JSONResponse({"erro": "execução não encontrada"}, status_code=404)
     except TransicaoInvalida:

@@ -76,7 +76,10 @@ class AgenteServicoTests(unittest.TestCase):
         self.assertEqual(lista[0]["objetivo"], "avise que o backup roda às 3h")
         self.assertEqual(lista[0]["historico"][0]["observacao"], {"trechos": ["o backup roda às 3h"]})
         self.assertIsNone(self._rodar(cliente))  # parada não é tomada antes do ok
-        r = self.client.post(f"/api/execucoes/{eid}/responder", json={"resposta": "aprovada"})
+        self.assertEqual(lista[0]["parado"], "agir:1")
+        r = self.client.post(f"/api/execucoes/{eid}/responder", json={"resposta": "aprovada", "passo": "agir:9"})
+        self.assertEqual(r.status_code, 409)  # resposta a uma parada que não é a atual
+        r = self.client.post(f"/api/execucoes/{eid}/responder", json={"resposta": "aprovada", "passo": "agir:1"})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["estado"], "em_execucao")
         ex = self._rodar(cliente)
@@ -84,12 +87,17 @@ class AgenteServicoTests(unittest.TestCase):
         self.assertEqual(ex.checkpoint["historico"][-1]["resposta"], "avisei")
         envios = [i.dados for i in Outbox(self.db).listar() if i.efeito == servico.EFEITO_MENSAGEM]
         self.assertEqual(envios, [{"texto": "backup às 3h"}])
-        self.assertEqual(self.client.post(f"/api/execucoes/{eid}/responder", json={"resposta": "aprovada"}).status_code,
-                         409)
+        self.assertEqual(self.client.post(f"/api/execucoes/{eid}/responder",
+                                          json={"resposta": "aprovada", "passo": "agir:1"}).status_code, 409)
+        # o aviso do Telegram nunca carregou o texto que o modelo escreveu
+        avisos = [i.dados["titulo"] for i in Outbox(self.db).listar() if i.efeito == "aviso.telegram"]
+        self.assertTrue(avisos and all("backup às 3h" not in t for t in avisos), avisos)
 
     def test_responder_recusa_entrada_ruim(self):
-        self.assertEqual(self.client.post("/api/execucoes/x/responder", json={"resposta": "aprovada"}).status_code, 404)
-        self.assertEqual(self.client.post("/api/execucoes/99/responder", json={"resposta": "aprovada"}).status_code, 404)
+        ok = {"resposta": "aprovada", "passo": "agir:0"}
+        self.assertEqual(self.client.post("/api/execucoes/x/responder", json=ok).status_code, 404)
+        self.assertEqual(self.client.post("/api/execucoes/99/responder", json=ok).status_code, 404)
+        self.assertEqual(self.client.post("/api/execucoes/1/responder", json={"resposta": "aprovada"}).status_code, 400)
         self.assertEqual(self.client.post("/api/execucoes/1/responder", json={"resposta": "talvez"}).status_code, 400)
 
     def test_sem_orcamento_no_perfil_todo_passo_pago_pede_ok(self):
@@ -106,6 +114,54 @@ class AgenteServicoTests(unittest.TestCase):
         self._rodar(cliente, Tracker(1.0))
         self.assertAlmostEqual(servico.disponivel(self.db, Tracker(1.0), AGORA), 0.99)
         self.assertEqual(servico.disponivel(self.db, Tracker(1.0, 0.0), AGORA), 0.0)
+
+    def test_uma_execucao_nao_passa_do_orcamento_do_dia(self):
+        """Achado da revisão: com US$ 0.015 sobrando, seis voltas gastavam 0.06."""
+        servico.pedir(self.db, "x", AGORA)
+        cliente = Cliente([{"acao": "usar", "ferramenta": "buscar_notas", "argumentos": '{"pergunta": "a"}'}] * 6)
+        ex = self._rodar(cliente, Tracker(0.015))
+        self.assertEqual(ex.estado, Estado.AGUARDANDO_APROVACAO)
+        self.assertIn("orçamento", ex.motivo)
+        self.assertLessEqual(servico.gasto_de_hoje(self.db, AGORA), 0.015 + 1e-9)
+
+    def test_orcamento_do_mes_desconta_o_gasto_de_dias_anteriores(self):
+        servico.pedir(self.db, "x", datetime(2026, 12, 1, 12, tzinfo=timezone.utc))
+        servico.rodar_uma(self.db, "t", lambda o: Agente(o, self.ferramentas, Cliente([{"acao": "responder"}]), "m"),
+                          Tracker(1.0), agora=lambda: datetime(2026, 12, 1, 12, tzinfo=timezone.utc))
+        self.assertAlmostEqual(servico.disponivel(self.db, Tracker(1.0, 0.5), AGORA), 0.49)
+
+    def test_preco_da_chamada_pela_tabela_do_provedor(self):
+        class Spec:
+            price = {"input": 1.0, "output": 2.0}
+
+        class Cli:
+            last_provider = Spec()
+
+        @dataclass
+        class F:
+            tokens_in: int = 1000
+            tokens_out: int = 500
+        self.assertAlmostEqual(servico.preco_da_chamada(Cli(), F()), 0.002)
+        self.assertEqual(servico.preco_da_chamada(object(), F()), 0.0)
+
+    def test_mensagem_longa_nao_vira_envio(self):
+        servico.pedir(self.db, "x", AGORA)
+        cliente = Cliente([{"acao": "usar", "ferramenta": "avisar_mantenedor", "argumentos": json.dumps({"texto": "a" * 501})},
+                           {"acao": "responder", "resposta": "não deu"}])
+        ex = self._rodar(cliente)
+        self.assertEqual(ex.estado, Estado.CONCLUIDA)
+        self.assertIn("maior que 500", ex.checkpoint["historico"][0]["observacao"]["erro"])
+
+    def test_link_de_acao_mostra_o_texto_inteiro(self):
+        from core.confirmacoes import Confirmacoes
+        servico.pedir(self.db, "x", AGORA)
+        self._rodar(Cliente([{"acao": "usar", "ferramenta": "avisar_mantenedor",
+                              "argumentos": json.dumps({"texto": "texto completo da mensagem"})}]))
+        aid = Outbox(self.db).listar()[0].dados["aprovacao_id"]
+        codigo = Confirmacoes(self.db).armar(aid, datetime.now(timezone.utc))
+        dados = self.client.get(f"/api/confirmacoes/{codigo}").json()
+        self.assertIn("texto completo da mensagem", dados["pendente"]["argumentos"])
+        self.assertNotIn("texto completo", dados["descricao"])
 
     def test_busca_indisponivel_vira_observacao(self):
         def quebrada(p):
