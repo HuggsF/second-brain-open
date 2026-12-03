@@ -28,3 +28,5 @@ categorias:
 
 A ficha está na etapa de desenho. Duas categorias têm evidência (arquitetura e privacidade); as outras
 dependem das fases 1 a 3.
+
+A política de autonomia (ADR-008) aprova sozinha só a triagem de baixo risco; o resto espera o mantenedor.

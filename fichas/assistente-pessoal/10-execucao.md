@@ -32,4 +32,5 @@ passando e a auditoria da fase escrita em `06-auditorias/`.
 | Leitura do vault | `buscar`, `ler_nota`, `listar_propostas` | nenhuma |
 | Escrita na caixa de entrada | `propor_nota` | nenhuma; a revisão é o portão |
 | Escrita no vault | `registrar_vaga`, aprovação de proposta | da pessoa, no painel |
+| Aprovação da triagem | `cli.py politica avaliar --aplicar` | da política, só no baixo risco (ADR-008); o resto, do mantenedor |
 | Efeito fora da máquina | enviar, publicar, candidatar-se | não existe no servidor; fica com a pessoa |

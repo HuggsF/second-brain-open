@@ -40,7 +40,8 @@ coletor). As fases 4 e 5 entram só se as anteriores passarem nos critérios de 
 ## Fora de escopo
 
 - Uso por outras pessoas ou por uma empresa.
-- Envio automático de qualquer coisa em nome da pessoa. O aviso ao próprio mantenedor pelo
-  Telegram não é envio em nome dele (ADR-006, ADR-007).
+- Envio automático de qualquer coisa a terceiros em nome da pessoa. O aviso ao próprio mantenedor pelo
+  Telegram e as decisões da política de autonomia sobre as demandas dele não são envio em nome dele
+  (ADR-006, ADR-007, ADR-008).
 - Substituir o currículo mestre, o LinkedIn ou o e-mail: o assistente lê e propõe; a fonte continua lá.
 - Canal no celular, até o painel ter acesso móvel estável.
