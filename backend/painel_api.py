@@ -564,8 +564,7 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
     aviso = None
     if d.phase == Phase.INTAKE:
         try:
-            svc.transition(d.id, Phase.SPIKE, actor=ATOR, reason="triagem aprovada pelo link")
-            eventos.registrar(d.id, "fase.mudou", ATOR, {"fase_de": "intake", "fase_para": "spike"})
+            svc.transition(d.id, Phase.SPIKE, actor=ATOR, reason="triagem aprovada pelo link")  # grava fase.mudou
         except (InvalidTransitionError, MissingArtefactError, DocsRegistryError) as exc:
             # a aprovação vale; a mudança de fase fica para o quadro, com o que falta à vista
             aviso = f"triagem aprovada, mas a demanda ficou em Entrada: {exc}"
