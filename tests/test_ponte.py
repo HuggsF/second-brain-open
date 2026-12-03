@@ -8,6 +8,7 @@ import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from core import coletores, pausa, ponte
 from core.briefing import EFEITO_TEXTO
@@ -268,6 +269,19 @@ class RelayClienteTests(unittest.TestCase):
         caminho, _ = self._servidor({"ok": False, "erro": "o agente espera uma pessoa no OpenBot"})
         with self.assertRaises(ponte.PonteFalhou):
             ponte.RelaySocket(caminho).enviar("oi", "tg-42-1")
+
+    def test_agente_so_vai_quando_vem(self):
+        pedidos = []
+        cliente = ponte.RelaySocket("/x.sock")
+        with mock.patch.object(cliente, "_pedir", side_effect=lambda c: pedidos.append(c) or {"ok": True, "entrega": "d1"}):
+            cliente.enviar("oi", "tg-42-1")
+            cliente.enviar("fase", "fase-DEM-001-spike-1", agente="Esteira")
+            cliente.consultar("d1")
+            cliente.consultar("d1", agente="Esteira")
+        self.assertEqual(pedidos, [{"op": "enviar", "texto": "oi", "id": "tg-42-1"},
+                                   {"op": "enviar", "texto": "fase", "id": "fase-DEM-001-spike-1", "agente": "Esteira"},
+                                   {"op": "consultar", "entrega": "d1"},
+                                   {"op": "consultar", "entrega": "d1", "agente": "Esteira"}])
 
     def test_sem_relay(self):
         with self.assertRaises(ponte.PonteFalhou):

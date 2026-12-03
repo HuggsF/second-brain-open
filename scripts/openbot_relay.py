@@ -5,6 +5,8 @@ Lê uma linha JSON e escreve uma linha JSON. Duas operações rápidas, sem espe
 - {"op": "enviar", "texto", "id"} põe a mensagem na fila do agente (API de automação local do OpenBot, a mesma do
   `openbot-cli run`) e devolve {"ok": true, "entrega"};
 - {"op": "consultar", "entrega"} devolve {"ok": true, "status", "resposta", "espera_pessoa"}.
+Com o campo opcional "agente" (nome, sem diferença de maiúsculas), as duas falam com esse agente da lista do OpenBot;
+zero ou mais de um com o nome é recusa. Sem ele, vale HUGGSOS_OPENBOT_AGENTE ou o único agente com Local scripts.
 Erro: {"ok": false, "erro"}. O token do OpenBot fica com o `openbot`: nunca sai daqui, nem em erro nem dentro de
 uma resposta do agente. Só biblioteca padrão: o `openbot` não lê o venv do app.
 """
@@ -22,7 +24,7 @@ from pathlib import Path
 AUTOMACAO = Path(os.environ.get("OPENBOT_AUTOMATION_DIR", "/var/lib/openbot/.config/OpenBot/automation"))
 AGENTE = os.environ.get("HUGGSOS_OPENBOT_AGENTE", "").strip()
 MAX_TEXTO = 8000
-_ID = re.compile(r"^tg-[0-9-]{1,40}$")
+_ID = re.compile(r"^(tg-[0-9-]{1,40}|fase-[A-Za-z0-9-]{1,60})$")
 _ENTREGA = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 
 
@@ -60,13 +62,26 @@ def _chamar(url: str, token: str, metodo: str, caminho: str, corpo: dict | None 
         raise Recusa("OpenBot respondeu algo que não é JSON") from None
 
 
-def _agente(url: str, token: str) -> str:
+def _agente(url: str, token: str, nome: str | None = None) -> str:
     agentes = [a for a in (_chamar(url, token, "GET", "/v1/agents") or []) if isinstance(a, dict)]
-    if AGENTE:
+    if nome is not None:
+        agentes = [a for a in agentes if str(a.get("name", "")).strip().lower() == nome.lower()]
+    elif AGENTE:
         agentes = [a for a in agentes if a.get("id") == AGENTE or str(a.get("name", "")).strip().lower() == AGENTE.lower()]
     if len(agentes) != 1:
-        raise Recusa(f"{len(agentes)} agentes com Local scripts batem; diga qual em HUGGSOS_OPENBOT_AGENTE")
+        raise Recusa(f"{len(agentes)} agentes com Local scripts batem; diga qual em HUGGSOS_OPENBOT_AGENTE"
+                     if nome is None else f"{len(agentes)} agentes com o nome pedido")
     return urllib.parse.quote(str(agentes[0]["id"]), safe="")
+
+
+def _nome(pedido: dict) -> str | None:
+    """O campo `agente`, se veio: texto curto e não vazio."""
+    if "agente" not in pedido:
+        return None
+    nome = pedido["agente"]
+    if not isinstance(nome, str) or not nome.strip() or len(nome) > 80:
+        raise Recusa("pedido inválido")
+    return nome.strip()
 
 
 def enviar(pedido: dict) -> dict:
@@ -74,8 +89,9 @@ def enviar(pedido: dict) -> dict:
     if not isinstance(texto, str) or not texto.strip() or len(texto) > MAX_TEXTO or not isinstance(id, str) \
             or not _ID.match(id):
         raise Recusa("pedido inválido")
+    nome = _nome(pedido)
     url, token = _conexao()
-    agente = _agente(url, token)
+    agente = _agente(url, token, nome)
     recibo = _chamar(url, token, "POST", f"/v1/agents/{agente}/messages", {"text": texto.strip(), "clientMessageId": id})
     entregas = [d for d in (recibo or {}).get("deliveries", []) if isinstance(d, dict)
                 and urllib.parse.quote(str(d.get("recipientAgentId")), safe="") == agente]
@@ -88,8 +104,9 @@ def consultar(pedido: dict) -> dict:
     entrega = pedido.get("entrega")
     if not isinstance(entrega, str) or not _ENTREGA.match(entrega):
         raise Recusa("pedido inválido")
+    nome = _nome(pedido)
     url, token = _conexao()
-    agente = _agente(url, token)
+    agente = _agente(url, token, nome)
     estado = _chamar(url, token, "GET", f"/v1/agents/{agente}/deliveries/{entrega}") or {}
     status = str(estado.get("status") or "desconhecido")[:40]
     resposta = estado.get("answer") if isinstance(estado.get("answer"), str) else None

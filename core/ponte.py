@@ -217,11 +217,12 @@ class RelaySocket:
             raise PonteFalhou(str(erro or "o relay recusou")[:200])
         return resposta
 
-    def enviar(self, texto: str, id: str) -> str:
-        entrega = self._pedir({"op": "enviar", "texto": texto, "id": id}).get("entrega")
+    def enviar(self, texto: str, id: str, agente: str | None = None) -> str:
+        corpo = {"op": "enviar", "texto": texto, "id": id, **({"agente": agente} if agente else {})}
+        entrega = self._pedir(corpo).get("entrega")
         if not isinstance(entrega, str) or not entrega:
             raise PonteFalhou("o relay não devolveu a entrega")
         return entrega
 
-    def consultar(self, entrega: str) -> dict:
-        return self._pedir({"op": "consultar", "entrega": entrega})
+    def consultar(self, entrega: str, agente: str | None = None) -> dict:
+        return self._pedir({"op": "consultar", "entrega": entrega, **({"agente": agente} if agente else {})})

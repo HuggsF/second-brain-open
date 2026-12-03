@@ -45,7 +45,8 @@ class Falso(BaseHTTPRequestHandler):
     def do_POST(self):
         corpo = json.loads(self.rfile.read(int(self.headers["content-length"])))
         self.estado.setdefault("mensagens", []).append((self.path, corpo))
-        self._json(200, {"messageId": "m1", "deliveries": [{"id": "d1", "recipientAgentId": "a1", "status": "queued"}]})
+        self._json(200, {"messageId": "m1", "deliveries": [{"id": "d1", "recipientAgentId": self.path.split("/")[3],
+                                                               "status": "queued"}]})
 
 
 class RelayTests(unittest.TestCase):
@@ -91,6 +92,23 @@ class RelayTests(unittest.TestCase):
             relay.atender({"op": "enviar", "texto": "oi", "id": "tg-42-3"})
         with mock.patch.object(relay, "AGENTE", "huggs"):
             self.assertTrue(relay.atender({"op": "enviar", "texto": "oi", "id": "tg-42-3"})["ok"])
+
+    def test_agente_escolhido_pelo_nome_e_id_de_fase(self):
+        Falso.estado["agentes"] = [{"id": "a1", "name": "Huggs"}, {"id": "a2", "name": "Esteira"}]
+        r = relay.atender({"op": "enviar", "texto": "fase", "id": "fase-DEM-001-spike-1", "agente": "esteira"})
+        self.assertEqual(r, {"ok": True, "entrega": "d1"})
+        self.assertEqual(Falso.estado["mensagens"][-1][0], "/v1/agents/a2/messages")
+        with mock.patch.object(relay, "AGENTE", "huggs"):  # o campo vale mais que o agente padrão do relay
+            relay.atender({"op": "consultar", "entrega": "d1", "agente": "ESTEIRA"})
+        for nome in ("Ninguem", "", 7):
+            with self.assertRaises(relay.Recusa):
+                relay.atender({"op": "consultar", "entrega": "d1", "agente": nome})
+        Falso.estado["agentes"].append({"id": "a3", "name": "esteira"})
+        with self.assertRaisesRegex(relay.Recusa, "2 agentes"):
+            relay.atender({"op": "enviar", "texto": "fase", "id": "fase-DEM-001-spike-1", "agente": "Esteira"})
+        for ruim in ("fase-", "fase-a/b", "fase-" + "x" * 61):
+            with self.assertRaises(relay.Recusa):
+                relay.atender({"op": "enviar", "texto": "oi", "id": ruim, "agente": "Huggs"})
 
     def test_sem_automacao_e_url_fora_do_loopback(self):
         with mock.patch.object(relay, "AUTOMACAO", Path("/nao/existe")):
