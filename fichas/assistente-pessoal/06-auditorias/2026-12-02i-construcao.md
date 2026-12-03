@@ -4,6 +4,9 @@ data: 2026-12-02
 veredito: ambar
 criterio: "Fase 6, briefing às 7h30 com no máximo 5 itens, relatório de domingo às 20h e 80% de concordância em um mês"
 evidencia: tests/test_briefing.py
+pendencia: "Avaliar os briefings por um mês e rodar cli.py briefing concordancia no VPS: 80% úteis com 80% dos itens avaliados"
+prazo: 2027-01-03
+dono: mantenedor
 ---
 # Auditoria de construção: briefing diário e relatório semanal
 
