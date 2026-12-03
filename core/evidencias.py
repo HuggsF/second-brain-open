@@ -59,3 +59,8 @@ def taxa_por_dono(db_path: Path, desde: datetime) -> dict[str, tuple[int, int]]:
             p, t = taxa.get(dono, (0, 0))
             taxa[dono] = (p + int(passa), t + 1)
     return taxa
+
+
+def pronto_para_proximo(passaram: int, total: int) -> bool:
+    """Regra de entrada do próximo dono: pelo menos 5 fases julgadas e pelo menos 80% passando no portão."""
+    return total >= 5 and passaram >= 0.8 * total

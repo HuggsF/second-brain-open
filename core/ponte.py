@@ -15,7 +15,7 @@ import socket
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from core import coletores, pausa, pulsos
+from core import coletores, evidencias, pausa, pulsos
 from core.briefing import EFEITO_TEXTO
 from core.nucleo import banco, outbox
 
@@ -27,6 +27,7 @@ ESPERA_RELAY_S = 60
 # curto quando há resposta pendente, para a ponte conferir a entrega logo e não 25 s depois
 ESPERA_LONGA_S = 25
 ESPERA_CURTA_S = 2
+JANELA_PORTAO = timedelta(days=30)
 _INICIO = "ponte-inicio"
 _TABELA = ("CREATE TABLE IF NOT EXISTS ponte (id_externo TEXT PRIMARY KEY, estado TEXT NOT NULL,"
            " tentativas INTEGER NOT NULL DEFAULT 0, entrega TEXT, resposta TEXT, seq INTEGER,"
@@ -43,6 +44,14 @@ class PonteFalhou(Exception):
 
 def _normal(texto: str) -> str:
     return re.sub(r"\s+", " ", (texto or "").strip().lower())
+
+
+def linha_do_portao(db_path: Path, agora: datetime) -> str:
+    """'Portão (30 dias): Esteira 4/5.' com a taxa de cada dono; vazio sem pareceres na janela."""
+    taxa = evidencias.taxa_por_dono(db_path, agora - JANELA_PORTAO)
+    partes = [f"{dono} {p}/{t}" + (" (pronto para o próximo dono)" if evidencias.pronto_para_proximo(p, t) else "")
+              for dono, (p, t) in sorted(taxa.items())]
+    return f"Portão (30 dias): {', '.join(partes)}." if partes else ""
 
 
 def espera_do_telegram(db_path: Path) -> int:
@@ -110,7 +119,7 @@ def _decidir(c, db_path: Path, id_externo: str, texto: str, resposta: str, agora
     return estado
 
 
-def _aplicar_comando(c, comando: str, agora: datetime) -> str:
+def _aplicar_comando(c, db_path: Path, comando: str, agora: datetime) -> str:
     """Na transação de quem chama: muda o interruptor e devolve a resposta ao mantenedor."""
     if comando == "/pausar":
         return "Pausado. Nada novo roda até /retomar." if pausa.pausar_em(c, "telegram", agora) else "Já estava pausado."
@@ -118,7 +127,7 @@ def _aplicar_comando(c, comando: str, agora: datetime) -> str:
         return "Retomado." if pausa.retomar_em(c, "telegram", agora) else "Não estava pausado."
     linha = c.execute("SELECT ligado, quando, quem FROM interruptores WHERE nome = ?", (pausa.NOME,)).fetchone()
     estado = f"Pausado desde {linha[1]} por {linha[2]}." if linha and linha[0] else "Rodando."
-    return "\n".join(filter(None, (estado, pulsos.linha_de_estado(c, agora))))
+    return "\n".join(filter(None, (estado, pulsos.linha_de_estado(c, agora), linha_do_portao(db_path, agora))))
 
 
 def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
@@ -142,7 +151,7 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
             if estado is None and pausa.comando(texto):
                 with c:
                     espera = pulsos.comecar(c)
-                    resposta = _aplicar_comando(c, pausa.comando(texto), agora)
+                    resposta = _aplicar_comando(c, db_path, pausa.comando(texto), agora)
                     outbox.enfileirar(c, EFEITO_TEXTO, f"ponte:{id_externo}", "no_maximo_uma",
                                       {"texto": resposta, "responder_a": int(mid) if mid.isdigit() else None}, agora)
                     _gravar(c, id_externo, agora, estado="comando", resposta=resposta)

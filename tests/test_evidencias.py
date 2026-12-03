@@ -31,3 +31,10 @@ def test_taxa_por_dono(tmp_path):
         evidencias.gravar(db, "DEM-001", "spike", "Esteira", Parecer(passa, []), {}, quando)
     evidencias.gravar(db, "DEM-002", "spike", "Outro", Parecer(True, []), {}, AGORA)
     assert evidencias.taxa_por_dono(db, AGORA - timedelta(days=30)) == {"Esteira": (1, 2), "Outro": (1, 1)}
+
+
+def test_pronto_para_o_proximo_dono_pede_5_fases_e_80_por_cento():
+    assert evidencias.pronto_para_proximo(4, 5) and evidencias.pronto_para_proximo(5, 5)
+    assert not evidencias.pronto_para_proximo(3, 5)  # 60%
+    assert not evidencias.pronto_para_proximo(4, 4)  # menos de 5 fases
+    assert not evidencias.pronto_para_proximo(0, 0)

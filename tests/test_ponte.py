@@ -234,6 +234,18 @@ class PonteTests(unittest.TestCase):
         self._msg(1, "oi")
         self.assertEqual(self._rodar(), {"42:1": "aguardando"})
 
+    def test_estado_traz_a_taxa_do_portao_por_dono(self):
+        from core import evidencias
+        from core.portoes import Parecer
+        for passa in (True, True, True, True, False):
+            evidencias.gravar(self.db, "DEM-001", "spike", "Esteira", Parecer(passa, []), {}, AGORA - timedelta(days=1))
+        evidencias.gravar(self.db, "DEM-002", "spike", "Outro", Parecer(True, []), {}, AGORA - timedelta(days=40))
+        evidencias.gravar(self.db, "DEM-002", "spec", "Outro", Parecer(False, []), {}, AGORA)
+        self._msg(1, "/estado")
+        self._rodar()
+        self.assertEqual([t for t, _ in self._enviados()],
+                         ["Rodando.\nPortão (30 dias): Esteira 4/5 (pronto para o próximo dono), Outro 0/1."])
+
 
 class RelayClienteTests(unittest.TestCase):
     """O cliente do relay fala JSON por um socket Unix; erro do relay vira PonteFalhou sem detalhe de credencial."""
