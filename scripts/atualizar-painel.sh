@@ -35,6 +35,14 @@ como git -C "$APP" fetch --quiet origin "+refs/heads/$RAMO:refs/remotes/origin/$
 como git -C "$APP" checkout --quiet -B "$RAMO" "origin/$RAMO"
 como git -C "$APP" log --oneline -1
 
+if [ -f "$BANCO" ]; then
+  # a migração do núcleo (Fase 4) troca tabelas; a cópia consistente sai antes de qualquer serviço reiniciar
+  install -d -o "$DONO" -g "$DONO" -m 700 "$RUNTIME/backups"
+  copia="$RUNTIME/backups/demands-$(date -u +%Y%m%dT%H%M%SZ).db"
+  como "$VENV/bin/python" -c "import sqlite3,sys; a=sqlite3.connect(sys.argv[1]); b=sqlite3.connect(sys.argv[2]); a.backup(b); b.close()" "$BANCO" "$copia"
+  echo "backup do banco: $copia"
+fi
+
 echo "== 2. dependências e front"
 como "$VENV/bin/pip" install --quiet -r "$APP/requirements.txt"
 if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ]; then
