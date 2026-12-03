@@ -1397,6 +1397,49 @@ def descoberta_sinais():
         click.echo(f"{s.origem}/{s.assunto}: {s.titulo}")
 
 
+@cli.group("orquestrador")
+def orquestrador_grupo():
+    """Orquestrador (camada 4): leva a demanda aprovada pelo dono no OpenBot, e o portão em código decide."""
+
+
+@orquestrador_grupo.command("volta")
+@click.option("--relay", default="/run/huggsos-openbot/relay.sock", show_default=True, help="Socket do relay do OpenBot")
+def orquestrador_volta(relay):
+    """Uma volta (timer de 10 min): política, envio da fase ao dono, consulta e portão; imprime o que mudou."""
+    from datetime import datetime, timezone
+    from core import orquestrador, ponte, pulsos
+    from core.agente import servico
+    from core.local_tasks.answer import default_budget_tracker
+    from core.local_tasks.profile import load_profile
+    svc, _ = _servico_demandas()
+    perfil = load_profile()
+    tracker = default_budget_tracker(perfil) if perfil.budget is not None else None
+    estimativa = perfil.budget.por_demanda_usd if perfil.budget is not None else 0.0
+    agora = datetime.now(timezone.utc)
+    # sem orçamento no perfil, o disponível é 0: nada é mandado ao dono
+    disp = servico.disponivel(settings.demands_db, tracker, agora) if tracker else 0.0
+    donos = [n.strip() for n in os.environ.get("HUGGSOS_DONOS", "").split(",") if n.strip()]
+    for dem, estado in orquestrador.volta(svc, settings.demands_db, ponte.RelaySocket(relay), agora, donos=donos,
+                                          disponivel_usd=disp, estimativa_usd=estimativa).items():
+        click.echo(f"{dem}: {estado}")
+    pulsos.bater(settings.demands_db, "orquestrador", datetime.now(timezone.utc))
+
+
+@cli.group("digest")
+def digest_grupo():
+    """Digest diário às 8h: o que andou, o que espera você, o lote e as medidas."""
+
+
+@digest_grupo.command("enviar")
+def digest_enviar():
+    """Enfileira o digest de hoje; rodar de novo no mesmo dia não manda outro."""
+    from datetime import datetime, timezone
+    from core import digest
+    svc, _ = _servico_demandas()
+    ok = digest.enfileirar_digest(settings.demands_db, svc, datetime.now(timezone.utc))
+    click.echo("digest enfileirado" if ok else "digest de hoje já tinha saído")
+
+
 @cli.group("coletor")
 def coletor_grupo():
     """Coletores (Telegram e commits) e sugestões por recorrência (Fase 7)."""

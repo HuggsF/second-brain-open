@@ -22,6 +22,7 @@ ESPERADOS: dict[str, timedelta] = {
     "agente": timedelta(minutes=20),  # uma execução roda várias chamadas ao modelo antes da próxima volta
     "coletor": timedelta(minutes=75),  # timer de hora em hora
     "descoberta": timedelta(minutes=75),  # timer de hora em hora
+    "orquestrador": timedelta(minutes=25),  # timer de 10 min
 }
 LENTA_S = 1.0
 _log = logging.getLogger(__name__)
