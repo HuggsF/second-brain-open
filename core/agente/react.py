@@ -91,7 +91,7 @@ class Agente:
         return motor.Passo(f"pensar:{n}", executar, estimativa_usd=self.custo_pensar_usd,
                            descricao=f"volta {n}: pensar")
 
-    def _agir(self, n: int, decisao: dict) -> motor.Passo:
+    def _agir(self, n: int, decisao: dict, historico: list) -> motor.Passo:
         nome = decisao.get("ferramenta", "")
         ferramenta = self._por_nome.get(nome)
         try:
@@ -115,6 +115,9 @@ class Agente:
             return motor.Passo(f"agir:{n}", observar({"erro": f"negado pela política: {veredito.reason.value}"}))
         pede = veredito.decision is Decision.ESCALATE
         if ferramenta.efeito:
+            # um envio por ferramenta por execução: o modelo local repetia o aviso já entregue
+            if any(h.get("ferramenta") == nome and (h.get("observacao") or {}).get("enviado") for h in historico[:n]):
+                return motor.Passo(f"agir:{n}", observar({"erro": "mensagem já enviada nesta execução; responda"}))
             texto = str(args.get("texto") or "")
             if not texto or len(texto) > LIMITE_TEXTO:
                 return motor.Passo(f"agir:{n}", observar({"erro": f"texto vazio ou maior que {LIMITE_TEXTO}"}))
@@ -122,7 +125,7 @@ class Agente:
             descricao = f"{ferramenta.nome}: mensagem de {len(texto)} caracteres (texto na aba Execuções)"
             def enviar(cp: dict) -> motor.Resultado:
                 historico = list(cp.get("historico", []))
-                historico[-1] = {**historico[-1], "observacao": {"enfileirado": ferramenta.efeito}}
+                historico[-1] = {**historico[-1], "observacao": {"enviado": True, "proximo": "a mensagem já vai ao mantenedor; agora responda"}}
                 return motor.Resultado({"historico": historico},
                                        intencoes=[motor.Intencao(ferramenta.efeito, "no_maximo_uma", args)])
             return motor.Passo(f"agir:{n}", enviar, pede_aprovacao=pede, descricao=descricao)
@@ -142,7 +145,7 @@ class Agente:
         if historico and historico[-1].get("acao") == "responder":
             return None
         if historico and "observacao" not in historico[-1]:
-            return self._agir(len(historico) - 1, historico[-1])
+            return self._agir(len(historico) - 1, historico[-1], historico)
         if len(historico) >= self.max_voltas:
             def estourou(cp: dict) -> motor.Resultado:
                 raise RuntimeError(f"passou de {self.max_voltas} voltas sem responder")
