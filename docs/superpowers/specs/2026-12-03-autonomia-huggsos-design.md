@@ -216,10 +216,40 @@ descoberta, política e orquestrador leem antes de cada volta.
   - prefixo desconhecido devolve a lista;
   - a regra de não repetir a resposta anterior vale por agente.
 
+### Banco: SQLite agora, PostgreSQL quando o gatilho disparar
+
+Pedido do mantenedor em 03/12: avaliar a troca para PostgreSQL e trocar quando chegar a hora.
+
+**Hoje.** Um arquivo SQLite em WAL deixa leituras em paralelo, mas uma escrita por vez. Em 03/12 gravam
+nele:
+- quatro serviços: painel, ponte, despachante e agente;
+- três timers: coletor, briefing e relatório.
+
+Nos 7 dias até 03/12, o log do VPS não teve nenhum `database is locked`. O `timeout` da Fase 1 é prevenção,
+não correção de falha vista.
+
+**Medição (Fase 2).** O vigia conta:
+- as esperas por trava acima de 1 s;
+- os `database is locked` que passarem do `timeout`.
+
+Os dois números entram no digest.
+
+**Gatilho para abrir a demanda de troca.** Vale qualquer um:
+- mais de 5 `database is locked` num dia, depois do `timeout`;
+- espera por trava acima de 1 s em mais de 1% das escritas, numa semana;
+- mais de um processo do orquestrador ou do executor gravando ao mesmo tempo (limite de demandas em
+  andamento acima de 2);
+- o banco precisar ser lido ou gravado de outra máquina.
+
+**Quando disparar.** A descoberta abre a demanda sozinha, com os números como evidência. A demanda vai ao
+mantenedor (T3: banco e arquitetura), não à política. O PostgreSQL só escuta em socket Unix ou loopback,
+nunca em 0.0.0.0. A troca passa pelo acesso ao banco que já existe (`core/nucleo/banco.py`, `_conectar` e
+`_connect`) e precisa de uma ADR.
+
 ## Fases de entrega
 
 1. Fundação (camada 0), pausa e tetos.
-2. Sentidos (pulsos e vigia).
+2. Sentidos (pulsos e vigia, com a contagem de travas do banco).
 3. Política e ADR-008.
 4. Descoberta.
 5. Portões em código, evidência, orquestrador com o Esteira como único dono, digest por item, medição do
