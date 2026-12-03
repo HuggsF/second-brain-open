@@ -1137,7 +1137,7 @@ def artefato_eval_cmd(dataset_path, min_valid):
 @click.option("--uma-vez", is_flag=True, help="Trata os eventos pendentes e sai")
 @click.option("--intervalo", default=15, show_default=True, type=click.IntRange(1, 3600), help="Segundos entre ciclos")
 def despachante_cmd(uma_vez, intervalo):
-    """Pede ao mantenedor, pelo WhatsApp, a confirmação das triagens que chegam pendentes (ADR-006)."""
+    """Pede ao mantenedor, pelo Telegram, a confirmação das triagens que chegam pendentes (ADR-007)."""
     import time
     from datetime import datetime, timezone
     from core import avisos, despachante

@@ -95,15 +95,15 @@ ReadWritePaths=$BASE
 [Install]
 WantedBy=multi-user.target
 EOF
-# despachante (ADR-006 da ficha): só com o arquivo de variáveis que o mantenedor cria na VPS
-# (HUGGSOS_LINK_BASE, HUGGSOS_WHATSAPP_MANTENEDOR, EVOLUTION_URL, EVOLUTION_INSTANCIA, EVOLUTION_CHAVE_ARQUIVO)
-# A chave da Evolution vai num arquivo do cerebro, ex.: $RUNTIME/evolution-chave (cerebro:cerebro, 0600),
-# porque o .env do compose é do root e o serviço roda com ProtectHome.
+# despachante (ADR-007 da ficha): só com o arquivo de variáveis que o mantenedor cria na VPS
+# (HUGGSOS_LINK_BASE, HUGGSOS_TELEGRAM_CHAT, TELEGRAM_TOKEN_ARQUIVO)
+# O token do bot vai num arquivo do cerebro, ex.: $RUNTIME/telegram-token (cerebro:cerebro, 0600),
+# porque o serviço roda com ProtectHome e o token não pode ficar em variável visível no systemctl show.
 DESPACHANTE_ENV=$RUNTIME/despachante.env
 if [ -f "$DESPACHANTE_ENV" ]; then
   cat > /etc/systemd/system/huggsos-despachante.service <<EOF
 [Unit]
-Description=HuggsOS - despachante (pede confirmações pelo WhatsApp)
+Description=HuggsOS - despachante (pede confirmações pelo Telegram)
 After=network.target huggsos-painel.service
 
 [Service]
@@ -171,10 +171,6 @@ fi
 if [ -f "$DESPACHANTE_ENV" ]; then
   printf '%-16s %s\n' huggsos-despachante "$(systemctl is-active huggsos-despachante || true)"
   [ "$(systemctl is-active huggsos-despachante || true)" = active ] || falhou=1
-fi
-# nada da Evolution (nem nada mais) pode escutar fora da máquina
-if ss -ltnH | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):8080$'; then
-  echo "porta 8080 aberta para fora: isso não pode acontecer"; falhou=1
 fi
 ls -ld /run/huggsos "$SOQUETE"
 exit $falhou

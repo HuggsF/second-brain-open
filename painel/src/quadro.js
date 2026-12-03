@@ -75,7 +75,7 @@ export function textoDaRecusa(erro, destino) {
   return { titulo: dados.erro || erro?.message || "A mudança não foi aceita.", itens: [] };
 }
 
-// Página aberta pelo link do WhatsApp: /confirmar/<código>, no mesmo formato que o servidor emite.
+// Página aberta pelo link do Telegram: /confirmar/<código>, no mesmo formato que o servidor emite.
 export function codigoDaUrl(caminho) {
   const achado = /^\/confirmar\/([A-Za-z0-9_-]{20,64})\/?$/.exec(caminho || "");
   return achado ? achado[1] : null;

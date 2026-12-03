@@ -57,7 +57,7 @@ class DespachanteTests(unittest.TestCase):
         self._entregar(PENDENTE)
 
         def falha(texto):
-            raise AvisoFalhou("Evolution fora do ar")
+            raise AvisoFalhou("Telegram fora de alcance")
         self.assertEqual(self._processar(falha), 0)
         self.assertEqual(len(self.ev.pendentes(CONSUMIDOR)), 1)
         self._processar()
@@ -72,7 +72,7 @@ class DespachanteTests(unittest.TestCase):
         relatos = []
 
         def falha(texto):
-            raise AvisoFalhou("Evolution fora do ar")
+            raise AvisoFalhou("Telegram fora de alcance")
         processar(self.svc, self.ev, self.cf, falha, "https://os.exemplo", AGORA, relatos.append)
         self.assertEqual(len(relatos), 1)
         self.assertIn(self.d.id, relatos[0])

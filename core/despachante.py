@@ -1,7 +1,7 @@
 """Despachante: lê os eventos novos e, quando uma triagem chega pendente, pede a confirmação ao mantenedor.
 
-Entrega no máximo uma vez por versão da triagem (ADR-006): o pedido é gravado antes do aviso; se o aviso
-falha antes de sair, o pedido é apagado e o evento fica para o ciclo seguinte; se a resposta da Evolution
+Entrega no máximo uma vez por versão da triagem (ADR-006, canal na ADR-007): o pedido é gravado antes do aviso; se o aviso
+falha antes de sair, o pedido é apagado e o evento fica para o ciclo seguinte; se a resposta do Telegram
 se perde, o pedido fica (a mensagem pode ter saído) e o problema vai para o log. Uma versão que já tem
 link aberto não gera outro aviso, nem quando a mesma triagem é gravada duas vezes.
 """

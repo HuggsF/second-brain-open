@@ -1,5 +1,6 @@
-"""Aviso ao mantenedor: destinatário da variável, Evolution só em loopback, erro sem chave nem número."""
+"""Aviso ao mantenedor pelo Telegram: chat da variável, token de arquivo, erro sem token nem chat."""
 import json
+import logging
 import os
 import tempfile
 import unittest
@@ -10,63 +11,67 @@ import httpx
 
 from core import avisos
 
-CHAVE = "chave-ficticia-123"
-NUMERO = "5500000000000"
+TOKEN = "123456:ficticio-ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"
+CHAT = "987654321"
 
 
 class AvisosTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
-        arquivo = Path(tmp.name) / "chave"
-        arquivo.write_text(CHAVE + "\n", encoding="utf-8")
-        self.env = {"EVOLUTION_URL": "http://127.0.0.1:8080", "EVOLUTION_INSTANCIA": "huggsos",
-                    "EVOLUTION_CHAVE_ARQUIVO": str(arquivo), "HUGGSOS_WHATSAPP_MANTENEDOR": NUMERO}
+        self.arquivo = Path(tmp.name) / "token"
+        self.arquivo.write_text(TOKEN + "\n", encoding="utf-8")
+        self.env = {"TELEGRAM_TOKEN_ARQUIVO": str(self.arquivo), "HUGGSOS_TELEGRAM_CHAT": CHAT}
         self.pedidos = []
 
-    def _cliente(self, status=201):
+    def _cliente(self, status=200, corpo=None):
         def responder(pedido):
             self.pedidos.append(pedido)
-            return httpx.Response(status, json={})
+            return httpx.Response(status, json={"ok": True} if corpo is None else corpo)
         return httpx.Client(transport=httpx.MockTransport(responder))
 
-    def _enviar(self, env=None, status=201):
+    def _enviar(self, env=None, status=200, corpo=None):
         with mock.patch.dict(os.environ, env or self.env, clear=True):
-            avisos.enviar("olá", cliente=self._cliente(status))
+            avisos.enviar("olá", cliente=self._cliente(status, corpo))
 
-    def test_envia_para_o_numero_da_variavel(self):
+    def test_envia_para_o_chat_da_variavel(self):
         self._enviar()
         (p,) = self.pedidos
-        self.assertEqual(str(p.url), "http://127.0.0.1:8080/message/sendText/huggsos")
-        self.assertEqual(p.headers["apikey"], CHAVE)
-        self.assertEqual(json.loads(p.content), {"number": NUMERO, "text": "olá"})
+        self.assertEqual(str(p.url), f"https://api.telegram.org/bot{TOKEN}/sendMessage")
+        self.assertEqual(json.loads(p.content),
+                         {"chat_id": CHAT, "text": "olá", "disable_web_page_preview": True})
 
-    def test_recusa_url_fora_do_loopback(self):
-        for url in ("http://10.0.0.5:8080", "https://api.exemplo.com", "http://127.0.0.1.exemplo.com"):
-            with self.assertRaises(avisos.AvisoFalhou):
-                self._enviar({**self.env, "EVOLUTION_URL": url})
-        self.assertEqual(self.pedidos, [])
-
-    def test_variavel_ausente_e_instancia_estranha(self):
-        for env in ({k: v for k, v in self.env.items() if k != "HUGGSOS_WHATSAPP_MANTENEDOR"},
-                    {**self.env, "EVOLUTION_INSTANCIA": "../admin"}):
+    def test_variavel_ausente_chat_ou_token_estranho(self):
+        sem_chat = {"TELEGRAM_TOKEN_ARQUIVO": str(self.arquivo)}
+        for env in (sem_chat, {**self.env, "HUGGSOS_TELEGRAM_CHAT": "@outra_pessoa"},
+                    {**self.env, "TELEGRAM_TOKEN_ARQUIVO": str(self.arquivo) + "-nao-existe"}):
             with self.assertRaises(avisos.AvisoFalhou):
                 self._enviar(env)
+        self.arquivo.write_text("../../outro/caminho", encoding="utf-8")
+        with self.assertRaises(avisos.AvisoFalhou):
+            self._enviar()
         self.assertEqual(self.pedidos, [])
 
-    def test_erro_http_vira_aviso_falhou_sem_expor_chave(self):
-        with self.assertRaises(avisos.AvisoFalhou) as erro:
-            self._enviar(status=500)
-        self.assertNotIn(CHAVE, str(erro.exception))
-        self.assertNotIn(NUMERO, str(erro.exception))
+    def test_recusa_do_telegram_vira_aviso_falhou_sem_expor_token_nem_chat(self):
+        for status, corpo in ((500, None), (403, {"ok": False, "description": "bot was blocked"}),
+                              (200, {"ok": False})):
+            with self.assertRaises(avisos.AvisoFalhou) as erro:
+                self._enviar(status=status, corpo=corpo)
+            self.assertNotIn(TOKEN, str(erro.exception))
+            self.assertNotIn(CHAT, str(erro.exception))
 
     def test_conexao_recusada_falhou_e_resposta_perdida_incerto(self):
         for erro, classe in ((httpx.ConnectError("recusada"), avisos.AvisoFalhou),
                              (httpx.ReadTimeout("sem resposta"), avisos.AvisoIncerto)):
             def responder(pedido, erro=erro):
                 raise erro
-            with mock.patch.dict(os.environ, self.env, clear=True), self.assertRaises(classe):
+            with mock.patch.dict(os.environ, self.env, clear=True), self.assertRaises(classe) as pego:
                 avisos.enviar("olá", cliente=httpx.Client(transport=httpx.MockTransport(responder)))
+            self.assertNotIn(TOKEN, str(pego.exception))
+
+    def test_log_do_httpx_nao_mostra_o_token(self):
+        # o httpx registra a URL de cada pedido em INFO, e a URL do Telegram carrega o token
+        self.assertGreaterEqual(logging.getLogger("httpx").getEffectiveLevel(), logging.WARNING)
 
     def test_texto_do_aviso_triagem(self):
         texto = avisos.texto_do_aviso("triagem", "DEM-001", "x" * 100, "", "https://os.exemplo/confirmar/abc")

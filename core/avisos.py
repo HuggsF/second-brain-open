@@ -1,20 +1,24 @@
-"""Aviso ao mantenedor pelo WhatsApp, através da Evolution API que roda na própria VPS (ADR-006).
+"""Aviso ao mantenedor pelo Telegram, por um bot dele (ADR-007).
 
-Um destinatário só, lido de variável; texto só dos modelos daqui; a Evolution só em loopback. A chave
-fica num arquivo fora do repositório, e nenhuma mensagem de erro repete a chave ou o número.
+Um destinatário só, o chat lido de variável; texto só dos modelos daqui; o endereço do Bot API é fixo. O
+token fica num arquivo fora do repositório e vai na URL, então nenhuma mensagem de erro nem log do httpx
+repete o token ou o chat.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 
 MODELOS = {"triagem": "{id} · {titulo}: triagem pronta, trilha sugerida {trilha}. Abrir: {link}"}
-_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
-_INSTANCIA = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_API = "https://api.telegram.org"
+_TOKEN = re.compile(r"^\d{1,20}:[A-Za-z0-9_-]{30,64}$")
+_CHAT = re.compile(r"^-?\d{1,20}$")
+# o httpx registra a URL de cada pedido em INFO, e a URL do Bot API carrega o token
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class AvisoFalhou(Exception):
@@ -22,7 +26,7 @@ class AvisoFalhou(Exception):
 
 
 class AvisoIncerto(Exception):
-    """O pedido chegou à Evolution, mas a resposta se perdeu: a mensagem pode ter saído."""
+    """O pedido chegou ao Telegram, mas a resposta se perdeu: a mensagem pode ter saído."""
 
 
 def texto_do_aviso(tipo: str, id: str, titulo: str, trilha: str, link: str) -> str:
@@ -37,27 +41,30 @@ def _variavel(nome: str) -> str:
 
 
 def enviar(texto: str, cliente: httpx.Client | None = None) -> None:
-    url = _variavel("EVOLUTION_URL").rstrip("/")
-    partes = urlsplit(url)
-    if partes.scheme not in ("http", "https") or partes.hostname not in _LOOPBACK:
-        raise AvisoFalhou("EVOLUTION_URL tem de apontar para a própria máquina")
-    instancia = _variavel("EVOLUTION_INSTANCIA")
-    if not _INSTANCIA.match(instancia):
-        raise AvisoFalhou("EVOLUTION_INSTANCIA com caracteres não aceitos")
-    numero = _variavel("HUGGSOS_WHATSAPP_MANTENEDOR")
+    chat = _variavel("HUGGSOS_TELEGRAM_CHAT")
+    if not _CHAT.match(chat):
+        raise AvisoFalhou("HUGGSOS_TELEGRAM_CHAT tem de ser o id numérico do chat")
     try:
-        chave = Path(_variavel("EVOLUTION_CHAVE_ARQUIVO")).read_text(encoding="utf-8").strip()
+        token = Path(_variavel("TELEGRAM_TOKEN_ARQUIVO")).read_text(encoding="utf-8").strip()
     except OSError:
-        raise AvisoFalhou("arquivo da chave da Evolution ilegível") from None
+        raise AvisoFalhou("arquivo do token do Telegram ilegível") from None
+    if not _TOKEN.match(token):
+        raise AvisoFalhou("o arquivo do token do Telegram não tem um token de bot")
     cliente = cliente or httpx.Client(timeout=30)
     try:
-        resposta = cliente.post(f"{url}/message/sendText/{instancia}", headers={"apikey": chave},
-                                json={"number": numero, "text": texto})
+        resposta = cliente.post(f"{_API}/bot{token}/sendMessage",
+                                json={"chat_id": chat, "text": texto, "disable_web_page_preview": True})
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
-        raise AvisoFalhou(f"Evolution fora do ar ({type(exc).__name__})") from None
+        raise AvisoFalhou(f"Telegram fora de alcance ({type(exc).__name__})") from None
     except httpx.HTTPError as exc:
-        raise AvisoIncerto(f"Evolution não respondeu depois do pedido ({type(exc).__name__})") from None
+        raise AvisoIncerto(f"Telegram não respondeu depois do pedido ({type(exc).__name__})") from None
     finally:
         cliente.close()
     if not 200 <= resposta.status_code < 300:
-        raise AvisoFalhou(f"Evolution respondeu {resposta.status_code}")
+        raise AvisoFalhou(f"Telegram respondeu {resposta.status_code}")
+    try:
+        ok = resposta.json().get("ok") is True
+    except ValueError:
+        ok = False
+    if not ok:
+        raise AvisoFalhou("Telegram não confirmou o envio")

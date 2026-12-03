@@ -10,7 +10,7 @@ const PERGUNTAS = [
   ["t4", "É pequena (até 8 horas)?"],
 ];
 
-// Página aberta pelo link do WhatsApp: mostra a triagem e aprova, troca a trilha ou devolve com motivo.
+// Página aberta pelo link do Telegram: mostra a triagem e aprova, troca a trilha ou devolve com motivo.
 export default function Confirmar({ codigo }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
