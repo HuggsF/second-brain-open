@@ -210,7 +210,7 @@ class TestTriagem(Ambiente):
         with mock.patch.dict(os.environ, {"HUGGSOS_LINK_BASE": ""}):
             self.assertEqual(self.rodar("despachante", "--uma-vez").exit_code, 1)
         enviadas = []
-        with mock.patch.dict(os.environ, {"HUGGSOS_LINK_BASE": "https://os.exemplo"}),                 mock.patch("core.avisos.enviar", enviadas.append):
+        with mock.patch.dict(os.environ, {"HUGGSOS_LINK_BASE": "https://os.exemplo"}),                 mock.patch("core.avisos.enviar", lambda texto, botao=None: enviadas.append(texto)):
             r = self.rodar("despachante", "--uma-vez")
         self.assertEqual(r.exit_code, 0, r.output)
         self.assertEqual(len(enviadas), 1)

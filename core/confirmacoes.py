@@ -80,6 +80,30 @@ class Confirmacoes:
                       (_hash(codigo), demanda, tipo, evento_id, versao, _iso(agora), _iso(agora + VALIDADE)))
         return codigo
 
+    @staticmethod
+    def pedir_em(c: sqlite3.Connection, demanda: str, tipo: str, evento_id: int | None, versao: str, agora: datetime,
+                 execucao_id: int | None = None, efeito: str = "") -> int:
+        """Pedido sem código, na transação de quem chama; o código nasce na entrega (`armar`)."""
+        cur = c.execute("INSERT INTO aprovacoes (demanda, tipo, evento_id, versao, criada, expira, execucao_id, efeito)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (demanda, tipo, evento_id, versao, _iso(agora), _iso(agora + VALIDADE), execucao_id, efeito))
+        return int(cur.lastrowid)
+
+    def armar(self, id: int, agora: datetime) -> str:
+        """Gera o código de um pedido ainda sem link; um código por pedido."""
+        codigo = novo_codigo()
+        with self._conectar() as c:
+            cur = c.execute("UPDATE aprovacoes SET codigo_hash = ? WHERE id = ? AND codigo_hash IS NULL"
+                            " AND respondida_em IS NULL AND expira > ?", (_hash(codigo), id, _iso(agora)))
+        if cur.rowcount != 1:
+            raise CodigoVencido()
+        return codigo
+
+    def desarmar(self, id: int) -> None:
+        """O aviso não saiu: o código some e a próxima entrega gera outro."""
+        with self._conectar() as c:
+            c.execute("UPDATE aprovacoes SET codigo_hash = NULL WHERE id = ? AND respondida_em IS NULL", (id,))
+
     def _ler(self, c: sqlite3.Connection, h: str) -> Confirmacao:
         linha = c.execute("SELECT demanda, tipo, evento_id, versao, criada, expira, respondida_em, resposta, motivo"
                           " FROM aprovacoes WHERE codigo_hash = ?", (h,)).fetchone()

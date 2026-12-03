@@ -24,14 +24,18 @@ class DespachanteTests(unittest.TestCase):
         self.ev = Eventos(banco)
         self.cf = Confirmacoes(banco)
         self.d = self.svc.create_demand("Coletor fictício", tags=None)
-        self.enviadas = []
+        self.enviadas, self.botoes = [], []
+
+    def _enviar(self, texto, botao=None):
+        self.enviadas.append(texto)
+        self.botoes.append(botao)
 
     def _entregar(self, triagem):
         self.svc.update_artefact(self.d.id, "triagem", triagem)
         return self.ev.registrar(self.d.id, "artefato.entregue", "cli", {"artefato": "triagem"})
 
     def _processar(self, enviar=None):
-        return processar(self.svc, self.ev, self.cf, enviar or self.enviadas.append, "https://os.exemplo", AGORA)
+        return processar(self.svc, self.ev, self.cf, enviar or self._enviar, "https://os.exemplo", AGORA)
 
     def _codigo(self, texto):
         return texto.rsplit("/confirmar/", 1)[1]
@@ -56,10 +60,12 @@ class DespachanteTests(unittest.TestCase):
     def test_falha_no_envio_nao_avanca_e_nao_duplica(self):
         self._entregar(PENDENTE)
 
-        def falha(texto):
+        def falha(texto, botao=None):
             raise AvisoFalhou("Telegram fora de alcance")
-        self.assertEqual(self._processar(falha), 0)
-        self.assertEqual(len(self.ev.pendentes(CONSUMIDOR)), 1)
+        self._processar(falha)
+        self.assertEqual([e.tipo for e in self.ev.pendentes(CONSUMIDOR)], ["confirmacao.pedida"])  # pedido na outbox
+        self._processar()
+        self.assertEqual(len(self.enviadas), 1)
         self._processar()
         self.assertEqual(len(self.enviadas), 1)
         import sqlite3
@@ -71,7 +77,7 @@ class DespachanteTests(unittest.TestCase):
         self._entregar(PENDENTE)
         relatos = []
 
-        def falha(texto):
+        def falha(texto, botao=None):
             raise AvisoFalhou("Telegram fora de alcance")
         processar(self.svc, self.ev, self.cf, falha, "https://os.exemplo", AGORA, relatos.append)
         self.assertEqual(len(relatos), 1)
@@ -83,7 +89,7 @@ class DespachanteTests(unittest.TestCase):
         self._entregar(PENDENTE)
         relatos = []
 
-        def incerto(texto):
+        def incerto(texto, botao=None):
             raise AvisoIncerto("sem resposta")
         processar(self.svc, self.ev, self.cf, incerto, "https://os.exemplo", AGORA, relatos.append)
         self.assertEqual(len(relatos), 1)
@@ -104,6 +110,22 @@ class DespachanteTests(unittest.TestCase):
         self._processar()
         conf = self.cf.abrir(self._codigo(self.enviadas[0]), AGORA)
         self.assertEqual((conf.demanda, conf.tipo, conf.evento_id), (self.d.id, "triagem", evento))
+        rotulo, url = self.botoes[0]
+        self.assertEqual(url, self.enviadas[0].rsplit("Abrir: ", 1)[1])
+
+    def test_link_de_envio_que_falhou_nao_abre(self):
+        self._entregar(PENDENTE)
+        textos = []
+
+        def falha(texto, botao=None):
+            textos.append(texto)
+            raise AvisoFalhou("fora")
+        self._processar(falha)
+        from core.confirmacoes import CodigoInvalido
+        with self.assertRaises(CodigoInvalido):
+            self.cf.abrir(self._codigo(textos[0]), AGORA)
+        self._processar()
+        self.cf.abrir(self._codigo(self.enviadas[0]), AGORA)
 
 
 if __name__ == "__main__":

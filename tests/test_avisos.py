@@ -41,6 +41,15 @@ class AvisosTests(unittest.TestCase):
         self.assertEqual(json.loads(p.content),
                          {"chat_id": CHAT, "text": "olá", "disable_web_page_preview": True})
 
+    def test_botao_de_link_so_https(self):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            avisos.enviar("olá", cliente=self._cliente(), botao=("Abrir", "https://os.exemplo/confirmar/abc"))
+            with self.assertRaises(avisos.AvisoFalhou):
+                avisos.enviar("olá", cliente=self._cliente(), botao=("Abrir", "http://os.exemplo/x"))
+        (p,) = self.pedidos
+        self.assertEqual(json.loads(p.content)["reply_markup"],
+                         {"inline_keyboard": [[{"text": "Abrir", "url": "https://os.exemplo/confirmar/abc"}]]})
+
     def test_variavel_ausente_chat_ou_token_estranho(self):
         sem_chat = {"TELEGRAM_TOKEN_ARQUIVO": str(self.arquivo)}
         for env in (sem_chat, {**self.env, "HUGGSOS_TELEGRAM_CHAT": "@outra_pessoa"},

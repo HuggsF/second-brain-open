@@ -28,6 +28,24 @@ class Evento:
     dados: dict
 
 
+def registrar_em(c: sqlite3.Connection, demanda: str, tipo: str, quem: str, dados: dict | None = None,
+                 agora: datetime | None = None) -> int:
+    """Na transação de quem chama."""
+    dados = dict(dados or {})
+    fora = set(dados) - DADOS_PERMITIDOS
+    if fora:
+        raise ValueError(f"evento não guarda {sorted(fora)}")
+    quando = (agora or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    cur = c.execute("INSERT INTO eventos (demanda, tipo, quando, quem, dados) VALUES (?, ?, ?, ?, ?)",
+                    (demanda, tipo, quando, quem, json.dumps(dados, sort_keys=True)))
+    return int(cur.lastrowid)
+
+
+def confirmar_em(c: sqlite3.Connection, consumidor: str, evento_id: int) -> None:
+    c.execute("INSERT INTO posicoes (consumidor, evento_id) VALUES (?, ?) ON CONFLICT(consumidor) "
+              "DO UPDATE SET evento_id = MAX(evento_id, excluded.evento_id)", (consumidor, evento_id))
+
+
 class Eventos:
     def __init__(self, db_path: Path) -> None:
         self._db = Path(db_path)
@@ -40,15 +58,8 @@ class Eventos:
 
     def registrar(self, demanda: str, tipo: str, quem: str, dados: dict | None = None,
                   agora: datetime | None = None) -> int:
-        dados = dict(dados or {})
-        fora = set(dados) - DADOS_PERMITIDOS
-        if fora:
-            raise ValueError(f"evento não guarda {sorted(fora)}")
-        quando = (agora or datetime.now(timezone.utc)).isoformat(timespec="seconds")
         with self._conectar() as c:
-            cur = c.execute("INSERT INTO eventos (demanda, tipo, quando, quem, dados) VALUES (?, ?, ?, ?, ?)",
-                            (demanda, tipo, quando, quem, json.dumps(dados, sort_keys=True)))
-            return int(cur.lastrowid)
+            return registrar_em(c, demanda, tipo, quem, dados, agora)
 
     def pendentes(self, consumidor: str, limite: int = 100) -> list[Evento]:
         with self._conectar() as c:
@@ -60,5 +71,4 @@ class Eventos:
 
     def confirmar_ate(self, consumidor: str, evento_id: int) -> None:
         with self._conectar() as c:
-            c.execute("INSERT INTO posicoes (consumidor, evento_id) VALUES (?, ?) ON CONFLICT(consumidor) "
-                      "DO UPDATE SET evento_id = MAX(evento_id, excluded.evento_id)", (consumidor, evento_id))
+            confirmar_em(c, consumidor, evento_id)

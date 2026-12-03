@@ -40,7 +40,8 @@ def _variavel(nome: str) -> str:
     return valor
 
 
-def enviar(texto: str, cliente: httpx.Client | None = None) -> None:
+def enviar(texto: str, cliente: httpx.Client | None = None, botao: tuple[str, str] | None = None) -> None:
+    """*botao* (rótulo, https) vira um botão de link embaixo da mensagem."""
     chat = _variavel("HUGGSOS_TELEGRAM_CHAT")
     if not _CHAT.match(chat):
         raise AvisoFalhou("HUGGSOS_TELEGRAM_CHAT tem de ser o id numérico do chat")
@@ -50,10 +51,15 @@ def enviar(texto: str, cliente: httpx.Client | None = None) -> None:
         raise AvisoFalhou("arquivo do token do Telegram ilegível") from None
     if not _TOKEN.match(token):
         raise AvisoFalhou("o arquivo do token do Telegram não tem um token de bot")
+    corpo = {"chat_id": chat, "text": texto, "disable_web_page_preview": True}
+    if botao:
+        rotulo, url = botao
+        if not url.startswith("https://"):
+            raise AvisoFalhou("o botão do aviso só aceita https")
+        corpo["reply_markup"] = {"inline_keyboard": [[{"text": rotulo[:64], "url": url}]]}
     cliente = cliente or httpx.Client(timeout=30)
     try:
-        resposta = cliente.post(f"{_API}/bot{token}/sendMessage",
-                                json={"chat_id": chat, "text": texto, "disable_web_page_preview": True})
+        resposta = cliente.post(f"{_API}/bot{token}/sendMessage", json=corpo)
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
         raise AvisoFalhou(f"Telegram fora de alcance ({type(exc).__name__})") from None
     except httpx.HTTPError as exc:

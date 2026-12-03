@@ -1,9 +1,10 @@
 """Despachante: lê os eventos novos e, quando uma triagem chega pendente, pede a confirmação ao mantenedor.
 
-Entrega no máximo uma vez por versão da triagem (ADR-006, canal na ADR-007): o pedido é gravado antes do aviso; se o aviso
-falha antes de sair, o pedido é apagado e o evento fica para o ciclo seguinte; se a resposta do Telegram
-se perde, o pedido fica (a mensagem pode ter saído) e o problema vai para o log. Uma versão que já tem
-link aberto não gera outro aviso, nem quando a mesma triagem é gravada duas vezes.
+Pela outbox (Fase 4): o pedido de aprovação, a intenção do aviso, o evento `confirmacao.pedida` e a posição do
+consumidor são gravados numa transação só. A entrega vem depois: o código do link nasce na hora de enviar;
+se o aviso não sai, o código some e a próxima volta tenta com outro; se a resposta do Telegram se perde, a
+intenção fica `incerto` e não sai de novo (no máximo uma vez, ADR-006, canal na ADR-007). Uma versão que já
+tem pedido aberto não gera outro.
 """
 from __future__ import annotations
 
@@ -11,10 +12,13 @@ from datetime import datetime
 from typing import Callable
 
 from core.avisos import AvisoFalhou, AvisoIncerto, texto_do_aviso
-from core.confirmacoes import Confirmacoes, novo_codigo, versao
-from core.eventos import Eventos
+from core.confirmacoes import Confirmacoes, versao
+from core.eventos import Eventos, confirmar_em, registrar_em
+from core.nucleo import banco
+from core.nucleo.outbox import NaoSaiu, Outbox, TalvezSaiu, enfileirar
 
 CONSUMIDOR = "despachante"
+EFEITO = "aviso.telegram"
 
 
 def _triagem_pendente(svc, demanda_id: str):
@@ -25,26 +29,54 @@ def _triagem_pendente(svc, demanda_id: str):
     return d, triagem
 
 
-def processar(svc, eventos: Eventos, confirmacoes: Confirmacoes, enviar_aviso: Callable[[str], None],
-              link_base: str, agora: datetime, relatar: Callable[[str], None] = lambda m: None) -> int:
+def enfileirar_eventos(svc, eventos: Eventos, confirmacoes: Confirmacoes, db_path, agora: datetime) -> int:
     tratados = 0
     for ev in eventos.pendentes(CONSUMIDOR):
+        d, triagem = (None, None)
         if ev.tipo == "artefato.entregue" and ev.dados.get("artefato") == "triagem":
             d, triagem = _triagem_pendente(svc, ev.demanda)
-            if d is not None and not confirmacoes.aberto(d.id, "triagem", versao(triagem), agora):
-                codigo = confirmacoes.pedir(d.id, "triagem", ev.id, versao(triagem), agora, codigo=novo_codigo())
-                trilha = str(triagem.get("trilha") or triagem.get("trilha_sugerida") or "")
-                texto = texto_do_aviso("triagem", d.id, d.title, trilha, f"{link_base.rstrip('/')}/confirmar/{codigo}")
-                try:
-                    enviar_aviso(texto)
-                except AvisoFalhou as exc:
-                    confirmacoes.descartar(codigo)
-                    relatar(f"{d.id}: aviso não saiu, tento no próximo ciclo ({exc})")
-                    return tratados
-                except AvisoIncerto as exc:
-                    relatar(f"{d.id}: aviso talvez tenha saído; não repito ({exc})")
-                eventos.registrar(d.id, "confirmacao.pedida", CONSUMIDOR,
-                                  {"tipo_confirmacao": "triagem", "evento_origem": ev.id}, agora)
-        eventos.confirmar_ate(CONSUMIDOR, ev.id)
+        c = banco.conectar(db_path)
+        try:
+            with c:
+                c.execute("BEGIN IMMEDIATE")
+                if d is not None and not confirmacoes.aberto(d.id, "triagem", versao(triagem), agora):
+                    id = Confirmacoes.pedir_em(c, d.id, "triagem", ev.id, versao(triagem), agora, efeito=EFEITO)
+                    trilha = str(triagem.get("trilha") or triagem.get("trilha_sugerida") or "")
+                    enfileirar(c, EFEITO, f"aprovacao:{id}", "no_maximo_uma",
+                               {"aprovacao_id": id, "modelo": "triagem", "demanda": d.id,
+                                "titulo": d.title, "trilha": trilha}, agora)
+                    registrar_em(c, d.id, "confirmacao.pedida", CONSUMIDOR,
+                                 {"tipo_confirmacao": "triagem", "evento_origem": ev.id}, agora)
+                confirmar_em(c, CONSUMIDOR, ev.id)
+        finally:
+            c.close()
         tratados += 1
+    return tratados
+
+
+def entregador(confirmacoes: Confirmacoes, enviar_aviso: Callable, link_base: str, agora: datetime):
+    def entregar(it) -> None:
+        dd = it.dados
+        try:
+            codigo = confirmacoes.armar(dd["aprovacao_id"], agora)
+        except Exception as exc:  # vencido ou já respondido: não há o que avisar
+            raise NaoSaiu(f"pedido {dd['aprovacao_id']} sem link possível ({type(exc).__name__})") from None
+        link = f"{link_base.rstrip('/')}/confirmar/{codigo}"
+        texto = texto_do_aviso(dd["modelo"], dd["demanda"], dd["titulo"], dd["trilha"], link)
+        try:
+            enviar_aviso(texto, botao=("Abrir e confirmar", link))
+        except AvisoFalhou as exc:
+            confirmacoes.desarmar(dd["aprovacao_id"])
+            raise NaoSaiu(f"{dd['demanda']}: {exc}") from None
+        except AvisoIncerto as exc:
+            raise TalvezSaiu(f"{dd['demanda']}: {exc}") from None
+    return entregar
+
+
+def processar(svc, eventos: Eventos, confirmacoes: Confirmacoes, enviar_aviso: Callable, link_base: str,
+              agora: datetime, relatar: Callable[[str], None] = lambda m: None) -> int:
+    """Um ciclo: enfileira o que os eventos pedem e entrega o que está na outbox. Devolve os eventos tratados."""
+    db_path = svc.db_path
+    tratados = enfileirar_eventos(svc, eventos, confirmacoes, db_path, agora)
+    Outbox(db_path).entregar({EFEITO: entregador(confirmacoes, enviar_aviso, link_base, agora)}, agora, relatar)
     return tratados
