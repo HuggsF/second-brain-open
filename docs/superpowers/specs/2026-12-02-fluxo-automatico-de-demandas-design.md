@@ -2,6 +2,9 @@
 
 Data: 2026-12-02. Situação: desenho para aprovação; nada construído.
 
+> Atualização de 2026-12-02: o canal do aviso passou do WhatsApp (Evolution) para um bot do Telegram
+> (ADR-007 da ficha `assistente-pessoal`). Onde este texto diz WhatsApp ou Evolution, leia Telegram e Bot API.
+
 ## 1. Intenção
 
 Hoje o fluxo de uma demanda é todo manual: criar, triar, gerar documentos, aprovar e mudar de fase são

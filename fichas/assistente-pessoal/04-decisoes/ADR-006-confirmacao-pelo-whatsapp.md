@@ -1,9 +1,11 @@
 ---
 id: ADR-006
-status: aceito
+status: substituido
 data: 2026-12-02
 ---
 # Confirmação de demanda por WhatsApp para o próprio mantenedor
+
+> Substituído pelo ADR-007 no canal: o aviso vai pelo Telegram. O resto desta decisão continua valendo.
 
 ## Contexto
 
