@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from core.agente.react import ESQUEMA, ESQUEMA_LOCAL, Agente, Ferramenta
+from core.cost import CostRecord
 from core.nucleo import banco, motor
 from core.nucleo.execucoes import Execucao, Execucoes
 from core.policy.classes import ToolClass
@@ -42,30 +43,62 @@ def ferramentas_padrao(buscar: Callable[[str], list[str]]) -> list[Ferramenta]:
 
 def gasto_desde(db_path: Path, inicio: str) -> float:
     """O que as execuções gastaram desde *inicio* (liquidado pelo real, incerto pelo estimado)."""
-    c = banco.conectar(db_path)
-    try:
-        return float(c.execute("SELECT COALESCE(SUM(real), 0) FROM reservas WHERE status IN ('liquidada', 'incerta')"
-                               " AND criada >= ?", (inicio,)).fetchone()[0])
-    finally:
-        c.close()
+    return _gasto(db_path, inicio)
 
 
 def gasto_de_hoje(db_path: Path, agora: datetime) -> float:
     return gasto_desde(db_path, agora.strftime("%Y-%m-%dT00:00:00"))
 
 
-def disponivel(db_path: Path, tracker, agora: datetime) -> float:
-    """Sem orçamento no perfil, nada pago passa sozinho (0): cada chamada pede o ok.
+def _gasto(db_path: Path, inicio: str = "", demanda: Optional[str] = None, tipo: Optional[str] = None) -> float:
+    sql = ("SELECT COALESCE(SUM(r.real), 0) FROM reservas r LEFT JOIN execucoes e ON e.id = r.execucao_id"
+           " WHERE r.status IN ('liquidada', 'incerta') AND r.criada >= ?")
+    args: list = [inicio]
+    if demanda is not None:
+        sql += " AND e.demanda = ?"
+        args.append(demanda)
+    if tipo is not None:
+        sql += " AND e.tipo = ?"
+        args.append(tipo)
+    c = banco.conectar(db_path)
+    try:
+        return float(c.execute(sql, args).fetchone()[0])
+    finally:
+        c.close()
 
-    shortcut: o gasto do agente fica em `reservas` e sai daqui, mas não entra no tracker do perfil; as outras
-    tarefas pagas do perfil não o enxergam. Gravar no tracker quando elas rodarem junto com o agente no VPS.
+
+def sincronizar_gasto(db_path: Path, tracker, agora: datetime) -> int:
+    """Copia ao tracker do perfil o gasto das reservas do mês que ele ainda não tem (pela chave): um teto só."""
+    c = banco.conectar(db_path)
+    try:
+        linhas = c.execute("SELECT chave, real, criada FROM reservas WHERE status IN ('liquidada', 'incerta')"
+                           " AND criada >= ?", (agora.strftime("%Y-%m-01T00:00:00"),)).fetchall()
+    finally:
+        c.close()
+    ja = tracker.usd_por_trace([k for k, _, _ in linhas])
+    novas = [(k, real, criada) for k, real, criada in linhas if k not in ja]
+    for chave, real, criada in novas:
+        tracker.record(CostRecord(model="agente", tier="cloud", tokens_in=0, tokens_out=0, ms=0,
+                                  paid_equivalent_usd=float(real), provider="huggsos", actual_usd=float(real)),
+                       envelope_id=chave, trace_id=chave, task="agente", sender="huggsos", ts=criada)
+    return len(novas)
+
+
+def disponivel(db_path: Path, tracker, agora: datetime, demanda: str = "", tipo: str = TIPO) -> float:
+    """O menor entre o que sobra no dia e no mês do perfil, no teto da demanda e no teto do agente hoje.
+
+    Sem orçamento no perfil, nada pago passa sozinho (0): cada chamada pede o ok. O gasto das execuções entra no
+    tracker antes (`sincronizar_gasto`), e por isso não é descontado de novo aqui.
     """
     if tracker is None:
         return 0.0
-    st = tracker.status()
-    dia = st.daily_remaining - gasto_de_hoje(db_path, agora)
-    mes = st.monthly_remaining - gasto_desde(db_path, agora.strftime("%Y-%m-01T00:00:00"))
-    return max(0.0, min(dia, mes))
+    sincronizar_gasto(db_path, tracker, agora)
+    st, cfg = tracker.status(), tracker.config
+    limites = [st.daily_remaining, st.monthly_remaining,
+               cfg.por_agente_dia_usd - _gasto(db_path, agora.strftime("%Y-%m-%dT00:00:00"), tipo=tipo)]
+    if demanda:
+        limites.append(cfg.por_demanda_usd - _gasto(db_path, demanda=demanda))
+    return max(0.0, min(limites))
 
 
 def preco_da_chamada(cliente, feito) -> float:
@@ -89,4 +122,5 @@ def rodar_uma(db_path: Path, dono: str, fabricar: Callable[[str], Agente], track
     if ex is None:
         return None
     agente = fabricar(str(ex.checkpoint.get("objetivo") or ""))
-    return motor.rodar(db_path, ex.id, dono, agente.proximo, lambda: disponivel(db_path, tracker, agora()), agora=agora)
+    return motor.rodar(db_path, ex.id, dono, agente.proximo,
+                       lambda: disponivel(db_path, tracker, agora(), ex.demanda, ex.tipo), agora=agora)

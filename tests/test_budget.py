@@ -41,6 +41,18 @@ class TestBudgetConfig:
         assert c.warn_pct == 0.80
         assert c.critical_pct == 0.95
 
+    def test_tetos_por_demanda_e_por_agente(self):
+        c = BudgetConfig()
+        assert (c.por_demanda_usd, c.por_agente_dia_usd) == (0.50, 0.25)
+        with pytest.raises(ValueError):
+            BudgetConfig(por_demanda_usd=-1)
+        with pytest.raises(ValueError):
+            BudgetConfig(por_agente_dia_usd=-0.01)
+
+    def test_tracker_expoe_o_config(self):
+        cfg = BudgetConfig(daily_usd=1.0)
+        assert FailedBudgetTracker(cfg).config is cfg
+
     def test_negative_daily_raises(self):
         with pytest.raises(ValueError, match="daily_usd"):
             BudgetConfig(daily_usd=-1)

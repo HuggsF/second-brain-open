@@ -16,6 +16,8 @@ budget:
   monthly_usd: 10.0
   warn_pct: 0.80
   critical_pct: 0.95
+  por_demanda_usd: 0.50     # teto de uma demanda, somando todas as execuções dela
+  por_agente_dia_usd: 0.25  # teto de cada agente por dia
 # Cadeia de provedores (opcional). Sem ela, a geração usa o servidor local de modelos.
 # Conteúdo de tarefa só deve ir a provedor de nuvem que declare as duas garantias em
 # `extra.provider`: retenção zero (zdr) e recusa de coleta ou treino (data_collection: deny).

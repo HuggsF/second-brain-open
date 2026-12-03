@@ -12,6 +12,7 @@ from starlette.testclient import TestClient
 from config import settings
 from core.agente import servico
 from core.agente.react import Agente
+from core.budget import BudgetConfig
 from core.nucleo.execucoes import Estado, Execucoes
 from core.nucleo.outbox import Outbox
 
@@ -39,11 +40,22 @@ class Status:
 
 
 class Tracker:
-    def __init__(self, dia, mes=100.0):
-        self.s = Status(dia, mes)
+    """Tracker falso: *dia* e *mes* são o que sobra antes dos registros; os registros descontam pelo ts."""
+
+    def __init__(self, dia, mes=100.0, config=None):
+        self.dia, self.mes, self.registros = dia, mes, []
+        self.config = config or BudgetConfig(por_demanda_usd=100.0, por_agente_dia_usd=100.0)
+
+    def record(self, cost, *, envelope_id, trace_id=None, task=None, sender=None, ts=None):
+        self.registros.append((trace_id, cost.actual_usd, ts, task))
+
+    def usd_por_trace(self, trace_ids):
+        return {t: u for t, u, _, _ in self.registros if t in trace_ids}
 
     def status(self):
-        return self.s
+        hoje, mes = AGORA.strftime("%Y-%m-%d"), AGORA.strftime("%Y-%m")
+        return Status(self.dia - sum(u for _, u, ts, _ in self.registros if ts[:10] == hoje),
+                      self.mes - sum(u for _, u, ts, _ in self.registros if ts[:7] == mes))
 
 
 class AgenteServicoTests(unittest.TestCase):
@@ -129,6 +141,60 @@ class AgenteServicoTests(unittest.TestCase):
         servico.rodar_uma(self.db, "t", lambda o: Agente(o, self.ferramentas, Cliente([{"acao": "responder"}]), "m"),
                           Tracker(1.0), agora=lambda: datetime(2026, 12, 1, 12, tzinfo=timezone.utc))
         self.assertAlmostEqual(servico.disponivel(self.db, Tracker(1.0, 0.5), AGORA), 0.49)
+
+    def _gasto(self, valor, demanda="", tipo=servico.TIPO, quando=AGORA, chave=None):
+        """Uma execução com uma reserva liquidada de *valor*."""
+        from core.nucleo import banco, reservas
+        id = Execucoes(self.db).criar(tipo, quando, demanda=demanda)
+        c = banco.conectar(self.db)
+        try:
+            with c:
+                k = chave or f"exec:{id}:p"
+                reservas.reservar(c, k, valor, 100.0, quando, id)
+                reservas.liquidar(c, k, valor, quando)
+        finally:
+            c.close()
+
+    def test_sincronizar_grava_uma_vez(self):
+        self._gasto(0.01)
+        self._gasto(0.02)
+        t = Tracker(1.0)
+        self.assertEqual(servico.sincronizar_gasto(self.db, t, AGORA), 2)
+        self.assertEqual(servico.sincronizar_gasto(self.db, t, AGORA), 0)
+        self.assertAlmostEqual(t.status().daily_remaining, 0.97)
+        self.assertEqual({r[3] for r in t.registros}, {"agente"})
+
+    def test_sincronizar_com_o_tracker_de_verdade(self):
+        from core.budget import BudgetTracker
+        self._gasto(0.01)
+        t = BudgetTracker(self.base / "budget.db", BudgetConfig(daily_usd=1.0))
+        self.addCleanup(t.close)
+        self.assertEqual(servico.sincronizar_gasto(self.db, t, AGORA), 1)
+        self.assertEqual(servico.sincronizar_gasto(self.db, t, AGORA), 0)
+        self.assertAlmostEqual(t.monthly_spent(2026, 12), 0.01)
+
+    def test_disponivel_nao_desconta_em_dobro(self):
+        self._gasto(0.01)
+        self.assertAlmostEqual(servico.disponivel(self.db, Tracker(1.0), AGORA), 0.99)
+
+    def test_teto_por_demanda(self):
+        self._gasto(0.45, demanda="DEM-1")
+        t = Tracker(1.0, config=BudgetConfig(daily_usd=1.0, por_demanda_usd=0.50, por_agente_dia_usd=100.0))
+        self.assertAlmostEqual(servico.disponivel(self.db, t, AGORA, demanda="DEM-1"), 0.05)
+
+    def test_sem_demanda_so_vale_o_teto_do_agente(self):
+        self._gasto(0.45, demanda="DEM-1")
+        self._gasto(0.20)
+        t = Tracker(2.0, config=BudgetConfig(daily_usd=2.0, por_demanda_usd=0.50, por_agente_dia_usd=0.25))
+        self.assertAlmostEqual(servico.disponivel(self.db, t, AGORA), 0.0)  # tipo gastou 0.65 hoje
+        t2 = Tracker(2.0, config=BudgetConfig(daily_usd=2.0, por_demanda_usd=0.50, por_agente_dia_usd=1.0))
+        self.assertAlmostEqual(servico.disponivel(self.db, t2, AGORA), 0.35)
+
+    def test_teto_do_agente_e_por_tipo_e_por_dia(self):
+        self._gasto(0.20, tipo="outro")
+        self._gasto(0.20, quando=datetime(2026, 12, 2, 12, tzinfo=timezone.utc))
+        t = Tracker(2.0, config=BudgetConfig(daily_usd=2.0, por_demanda_usd=0.50, por_agente_dia_usd=0.25))
+        self.assertAlmostEqual(servico.disponivel(self.db, t, AGORA), 0.25)
 
     def test_preco_da_chamada_pela_tabela_do_provedor(self):
         class Spec:

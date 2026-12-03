@@ -24,8 +24,14 @@ class BudgetConfig:
     monthly_usd: float = 10.0
     warn_pct: float = 0.80
     critical_pct: float = 0.95
+    por_demanda_usd: float = 0.50  # teto de uma demanda, somando todas as execuções dela
+    por_agente_dia_usd: float = 0.25  # teto de um tipo de execução (agente) por dia
 
     def __post_init__(self) -> None:
+        if self.por_demanda_usd < 0:
+            raise ValueError(f"por_demanda_usd must be >= 0, got {self.por_demanda_usd}")
+        if self.por_agente_dia_usd < 0:
+            raise ValueError(f"por_agente_dia_usd must be >= 0, got {self.por_agente_dia_usd}")
         if self.daily_usd < 0:
             raise ValueError(f"daily_usd must be >= 0, got {self.daily_usd}")
         if self.monthly_usd < 0:
@@ -70,6 +76,10 @@ class FailedBudgetTracker:
 
     def __init__(self, config: BudgetConfig) -> None:
         self._config = config
+
+    @property
+    def config(self) -> BudgetConfig:
+        return self._config
 
     def status(self) -> BudgetStatus:
         return BudgetStatus(
@@ -253,6 +263,10 @@ class BudgetTracker:
         self._conn.execute(_CREATE_TABLE)
         self._conn.execute(_CREATE_INDEX)
         self._conn.commit()
+
+    @property
+    def config(self) -> BudgetConfig:
+        return self._config
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, check_same_thread=False)
