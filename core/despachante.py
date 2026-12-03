@@ -14,7 +14,7 @@ from typing import Callable
 from core.agente.servico import EFEITO_MENSAGEM
 from core.briefing import EFEITO_BRIEFING, EFEITO_TEXTO
 from core.avisos import MODELOS, AvisoFalhou, AvisoIncerto, texto_do_aviso
-from core.confirmacoes import Confirmacoes, versao
+from core.confirmacoes import CodigoVencido, Confirmacoes, versao
 from core.eventos import Eventos, confirmar_em, registrar_em
 from core.nucleo import banco, motor
 from core.nucleo.outbox import AVISO, NaoSaiu, Outbox, TalvezSaiu, enfileirar
@@ -109,10 +109,13 @@ def entregador_de_briefing(confirmacoes: Confirmacoes, enviar_aviso: Callable, l
         if dd.get("itens"):
             try:
                 codigo = confirmacoes.armar(dd["aprovacao_id"], agora)
+            except CodigoVencido:
+                codigo = None  # o briefing atrasou mais que o prazo do link: sai sem avaliação
             except Exception as exc:
                 raise NaoSaiu(f"briefing sem link possível ({type(exc).__name__})") from None
-            link = f"{link_base.rstrip('/')}/confirmar/{codigo}"
-            texto, botao = f"{texto}\n\nAvaliar: {link}", ("Avaliar o briefing", link)
+            if codigo:
+                link = f"{link_base.rstrip('/')}/confirmar/{codigo}"
+                texto, botao = f"{texto}\n\nAvaliar: {link}", ("Avaliar o briefing", link)
         try:
             enviar_aviso(texto, botao=botao) if botao else enviar_aviso(texto)
         except AvisoFalhou as exc:

@@ -1286,16 +1286,19 @@ def briefing_semanal():
 @briefing_grupo.command("concordancia")
 @click.option("--dias", default=30, show_default=True, type=click.IntRange(1, 365))
 @click.option("--minimo", default=0.8, show_default=True, type=float, help="Sai 1 abaixo disto")
-def briefing_concordancia(dias, minimo):
+@click.option("--cobertura", default=0.8, show_default=True, type=float,
+              help="Fração mínima dos itens enviados que foi avaliada; abaixo, sai 1")
+def briefing_concordancia(dias, minimo, cobertura):
     """Itens do briefing avaliados como úteis; o portão da Fase 6 é 80% em um mês."""
     from datetime import datetime, timezone
     from core import briefing
-    uteis, total = briefing.concordancia(settings.demands_db, datetime.now(timezone.utc), dias)
+    uteis, total, enviados = briefing.concordancia(settings.demands_db, datetime.now(timezone.utc), dias)
     if not total:
         click.echo(f"nenhum item avaliado nos últimos {dias} dias")
         raise SystemExit(2)
     click.echo(f"{uteis} de {total} itens úteis ({uteis / total:.0%}) nos últimos {dias} dias; mínimo {minimo:.0%}")
-    if uteis / total < minimo:
+    click.echo(f"avaliados {total} de {enviados} itens enviados ({total / enviados:.0%}); mínimo {cobertura:.0%}")
+    if uteis / total < minimo or total / enviados < cobertura:
         raise SystemExit(1)
 
 

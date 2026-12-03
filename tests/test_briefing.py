@@ -39,7 +39,7 @@ class BriefingTests(unittest.TestCase):
         return aid
 
     def test_itens_vem_dos_dados_em_ordem_de_urgencia(self):
-        self._pedido("Publicar a fase 6", horas=5)
+        self._pedido("Enviar e-mail a fulano@x.com", horas=5)
         exs = Execucoes(self.db)
         eid = exs.criar("react", AGORA - timedelta(hours=1))
         exs.mudar(eid, Estado.FALHOU, "x", AGORA - timedelta(hours=1), motivo="passo pensar:0: ValueError")
@@ -51,6 +51,8 @@ class BriefingTests(unittest.TestCase):
         itens = briefing.itens(self.db, self.svc, AGORA)
         self.assertEqual([i.chave.split(":")[0] for i in itens], ["aprovacao", "execucao-falhou", "parada"])
         self.assertIn("há 5h", itens[0].texto)
+        self.assertNotIn("fulano", itens[0].texto)  # a descrição fica atrás do link
+        self.assertNotIn("ValueError", itens[1].texto)
         self.assertIn("em intake há 10 dias", itens[2].texto)
 
     def test_no_maximo_cinco_e_uma_vez_por_dia(self):
@@ -97,8 +99,10 @@ class BriefingTests(unittest.TestCase):
         r = cliente.post(f"/api/confirmacoes/{codigo}", json={"notas": {"0": True, "1": False}})
         self.assertEqual(r.json(), {"resposta": "avaliada", "avaliados": 2})
         self.assertEqual(cliente.post(f"/api/confirmacoes/{codigo}", json={"notas": {"0": True, "1": True}}).status_code, 410)
-        self.assertEqual(briefing.concordancia(self.db, AGORA), (1, 2))
-        self.assertEqual(briefing.concordancia(self.db, AGORA + timedelta(days=31)), (0, 0))
+        self.assertEqual(briefing.concordancia(self.db, AGORA), (1, 2, 2))
+        self.assertEqual(briefing.concordancia(self.db, AGORA + timedelta(days=31)), (0, 0, 0))
+        briefing.enfileirar_briefing(self.db, self.svc, AGORA + timedelta(days=1))  # outro, sem avaliação
+        self.assertEqual(briefing.concordancia(self.db, AGORA + timedelta(days=1)), (1, 2, 4))
 
     def test_avaliacao_recusada_nao_grava_parte(self):
         self._pedido("a")
@@ -107,7 +111,31 @@ class BriefingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             briefing.avaliar(self.db, codigo, {"0": "sim"}, AGORA)
         Confirmacoes(self.db).abrir(codigo, AGORA)  # o link segue aberto
-        self.assertEqual(briefing.concordancia(self.db, AGORA), (0, 0))
+        self.assertEqual(briefing.concordancia(self.db, AGORA), (0, 0, 1))
+
+    def test_ordem_repetida_nao_completa_a_avaliacao(self):
+        self._pedido("a")
+        self._pedido("b")
+        briefing.enfileirar_briefing(self.db, self.svc, AGORA)
+        codigo = self._entregar()[0][1][1].rsplit("/", 1)[1]
+        with self.assertRaises(ValueError):
+            briefing.avaliar(self.db, codigo, {"0": True, "00": False}, AGORA)
+
+    def test_link_vencido_manda_o_briefing_sem_link(self):
+        self._pedido("a")
+        briefing.enfileirar_briefing(self.db, self.svc, AGORA)
+        enviados = []
+        Outbox(self.db).entregar({briefing.EFEITO_BRIEFING: entregador_de_briefing(
+            Confirmacoes(self.db), lambda t, botao=None: enviados.append((t, botao)), "https://os.exemplo",
+            AGORA + timedelta(days=3))}, AGORA + timedelta(days=3))
+        ((texto, botao),) = enviados
+        self.assertIsNone(botao)
+        self.assertNotIn("Avaliar", texto)
+
+    def test_relatorio_atrasado_para_segunda_conta_como_da_semana(self):
+        segunda = datetime(2026, 12, 7, 13, 0, tzinfo=timezone.utc)  # o domingo 20h se perdeu
+        self.assertTrue(briefing.enfileirar_relatorio(self.db, segunda))
+        self.assertTrue(briefing.enfileirar_relatorio(self.db, datetime(2026, 12, 13, 23, 0, tzinfo=timezone.utc)))
 
     def test_aviso_que_nao_saiu_mata_o_link(self):
         from core.avisos import AvisoFalhou

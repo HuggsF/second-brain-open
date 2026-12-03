@@ -65,14 +65,14 @@ def itens(db_path: Path, svc, agora: datetime) -> list[Item]:
                 "SELECT id, demanda, tipo, criada, descricao FROM aprovacoes WHERE respondida_em IS NULL AND expira > ?"
                 " AND tipo != 'briefing' ORDER BY criada", (_iso(agora),)):
             quem = demanda or f"PED-{id}"
-            o_que = "triagem" if tipo == "triagem" else (descricao[:60] or "uma ação")
+            o_que = "triagem" if tipo == "triagem" else "uma ação"  # o que a ação faz fica atrás do link
             achados.append(Item(f"aprovacao:{id}", 100 + _horas(criada, agora),
                                 f"{quem}: {o_que} espera seu ok há {_horas(criada, agora)}h"))
         for id, demanda, motivo, quando in c.execute(
                 "SELECT id, demanda, motivo, atualizada FROM execucoes WHERE estado = 'falhou' AND atualizada > ?",
                 (_iso(agora - timedelta(hours=24)),)):
             achados.append(Item(f"execucao-falhou:{id}", 80, f"Execução #{id}{' de ' + demanda if demanda else ''}"
-                                                              f" falhou: {motivo[:80]}"))
+                                                              f" falhou: veja o motivo no painel"))
         for id, efeito, status in c.execute(
                 "SELECT id, efeito, status FROM outbox WHERE status IN ('incerto', 'falhou') AND atualizada > ?",
                 (_iso(agora - timedelta(hours=48)),)):
@@ -143,33 +143,33 @@ def avaliar(db_path: Path, codigo: str, notas: dict, agora: datetime) -> int:
             if conf.tipo != "briefing":
                 raise ValueError("este link não é de briefing")
             ordens = {r[0] for r in c.execute("SELECT ordem FROM briefing_itens WHERE aprovacao_id = ?", (conf.id,))}
-            avaliados = 0
+            vistas = set()
             for chave, util in notas.items():
                 try:
                     ordem = int(chave)
                 except (TypeError, ValueError):
                     raise ValueError(f"item {chave!r} não existe") from None
-                if ordem not in ordens or not isinstance(util, bool):
+                if ordem not in ordens or ordem in vistas or not isinstance(util, bool):
                     raise ValueError(f"item {chave!r} não existe ou a nota não é sim/não")
                 c.execute("UPDATE briefing_itens SET util = ? WHERE aprovacao_id = ? AND ordem = ?",
                           (int(util), conf.id, ordem))
-                avaliados += 1
-            if avaliados != len(ordens):
+                vistas.add(ordem)
+            if vistas != ordens:
                 raise ValueError("avalie todos os itens")
-            return avaliados
+            return len(vistas)
     finally:
         c.close()
 
 
-def concordancia(db_path: Path, agora: datetime, dias: int = 30) -> tuple[int, int]:
-    """(itens úteis, itens avaliados) dos briefings dos últimos *dias*."""
+def concordancia(db_path: Path, agora: datetime, dias: int = 30) -> tuple[int, int, int]:
+    """(itens úteis, itens avaliados, itens enviados) dos briefings dos últimos *dias*."""
     preparar(db_path)
     c = banco.conectar(db_path)
     try:
-        uteis, total = c.execute(
-            "SELECT COALESCE(SUM(i.util), 0), COUNT(i.util) FROM briefing_itens i JOIN aprovacoes a ON a.id = i.aprovacao_id"
+        uteis, total, enviados = c.execute(
+            "SELECT COALESCE(SUM(i.util), 0), COUNT(i.util), COUNT(*) FROM briefing_itens i JOIN aprovacoes a ON a.id = i.aprovacao_id"
             " WHERE a.criada > ?", (_iso(agora - timedelta(days=dias)),)).fetchone()
-        return int(uteis), int(total)
+        return int(uteis), int(total), int(enviados)
     finally:
         c.close()
 
@@ -188,7 +188,7 @@ def texto_do_relatorio(db_path: Path, agora: datetime) -> str:
                               (_iso(inicio),)).fetchall()
     finally:
         c.close()
-    uteis, avaliados = concordancia(db_path, agora, dias=7)
+    uteis, avaliados, _ = concordancia(db_path, agora, dias=7)
     horas = sorted(_horas(criada, datetime.fromisoformat(resp)) for criada, resp in respostas)
     mediana = f"{horas[len(horas) // 2]}h" if horas else "sem respostas"
     movidas = [f"{d} ({json.loads(x).get('fase_de')} → {json.loads(x).get('fase_para')})" for d, x in fases]
@@ -207,13 +207,14 @@ def texto_do_relatorio(db_path: Path, agora: datetime) -> str:
 
 def enfileirar_relatorio(db_path: Path, agora: datetime) -> bool:
     preparar(db_path)
-    ano, semana, _ = agora.astimezone(BRASILIA).isocalendar()
+    hoje = agora.astimezone(BRASILIA).date()
+    domingo = hoje - timedelta(days=(hoje.weekday() + 1) % 7)  # disparo atrasado para segunda ainda é desta semana
     texto = texto_do_relatorio(db_path, agora)  # antes da transação: ele abre conexões próprias
     c = banco.conectar(db_path)
     try:
         with c:
             c.execute("BEGIN IMMEDIATE")
-            chave = f"relatorio:{ano}-W{semana:02d}"
+            chave = f"relatorio:{domingo.isoformat()}"
             if c.execute("SELECT 1 FROM outbox WHERE chave = ?", (chave,)).fetchone():
                 return False
             outbox.enfileirar(c, EFEITO_TEXTO, chave, "no_maximo_uma", {"texto": texto},
