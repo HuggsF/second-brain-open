@@ -26,7 +26,7 @@ class ConfirmacoesTests(unittest.TestCase):
 
     def test_codigo_guardado_so_como_hash(self):
         with sqlite3.connect(self.banco) as c:
-            linhas = c.execute("SELECT * FROM confirmacoes").fetchall()
+            linhas = c.execute("SELECT * FROM aprovacoes").fetchall()
         self.assertTrue(linhas)
         self.assertNotIn(self.codigo, repr(linhas))
 

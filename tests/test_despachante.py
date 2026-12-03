@@ -64,7 +64,7 @@ class DespachanteTests(unittest.TestCase):
         self.assertEqual(len(self.enviadas), 1)
         import sqlite3
         with sqlite3.connect(self.svc.db_path) as c:
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM confirmacoes").fetchone()[0], 1)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM aprovacoes").fetchone()[0], 1)
 
     def test_mesma_triagem_gravada_duas_vezes_durante_a_queda_gera_um_aviso(self):
         self._entregar(PENDENTE)

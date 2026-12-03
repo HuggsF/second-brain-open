@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.nucleo import banco
+
 # só ids, tipos e nomes: nada que copie texto da demanda para o registro
 DADOS_PERMITIDOS = frozenset({"artefato", "fase_de", "fase_para", "resposta", "tipo_confirmacao",
                               "evento_origem", "bytes"})
@@ -29,11 +31,7 @@ class Evento:
 class Eventos:
     def __init__(self, db_path: Path) -> None:
         self._db = Path(db_path)
-        self._db.parent.mkdir(parents=True, exist_ok=True)
-        with self._conectar() as c:
-            c.execute("CREATE TABLE IF NOT EXISTS eventos (id INTEGER PRIMARY KEY AUTOINCREMENT, demanda TEXT NOT NULL,"
-                      " tipo TEXT NOT NULL, quando TEXT NOT NULL, quem TEXT NOT NULL, dados TEXT NOT NULL DEFAULT '{}')")
-            c.execute("CREATE TABLE IF NOT EXISTS posicoes (consumidor TEXT PRIMARY KEY, evento_id INTEGER NOT NULL)")
+        banco.preparar(self._db)
 
     def _conectar(self) -> sqlite3.Connection:
         c = sqlite3.connect(str(self._db))

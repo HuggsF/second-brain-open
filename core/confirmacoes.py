@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from core.nucleo import banco
+
 VALIDADE = timedelta(hours=48)
 RESPOSTAS = ("aprovada", "devolvida")
 _FORMATO = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
@@ -61,11 +63,7 @@ def _iso(t: datetime) -> str:
 class Confirmacoes:
     def __init__(self, db_path: Path) -> None:
         self._db = Path(db_path)
-        self._db.parent.mkdir(parents=True, exist_ok=True)
-        with self._conectar() as c:
-            c.execute("CREATE TABLE IF NOT EXISTS confirmacoes (codigo_hash TEXT PRIMARY KEY, demanda TEXT NOT NULL,"
-                      " tipo TEXT NOT NULL, evento_id INTEGER NOT NULL, versao TEXT NOT NULL, criada TEXT NOT NULL,"
-                      " expira TEXT NOT NULL, respondida_em TEXT, resposta TEXT, motivo TEXT NOT NULL DEFAULT '')")
+        banco.preparar(self._db)
 
     def _conectar(self) -> sqlite3.Connection:
         c = sqlite3.connect(str(self._db))
@@ -77,14 +75,14 @@ class Confirmacoes:
         """Grava o pedido e devolve o código; *codigo* vem de `novo_codigo` quando o link sai antes."""
         codigo = codigo or novo_codigo()
         with self._conectar() as c:
-            c.execute("INSERT INTO confirmacoes (codigo_hash, demanda, tipo, evento_id, versao, criada, expira)"
+            c.execute("INSERT INTO aprovacoes (codigo_hash, demanda, tipo, evento_id, versao, criada, expira)"
                       " VALUES (?, ?, ?, ?, ?, ?, ?)",
                       (_hash(codigo), demanda, tipo, evento_id, versao, _iso(agora), _iso(agora + VALIDADE)))
         return codigo
 
     def _ler(self, c: sqlite3.Connection, h: str) -> Confirmacao:
         linha = c.execute("SELECT demanda, tipo, evento_id, versao, criada, expira, respondida_em, resposta, motivo"
-                          " FROM confirmacoes WHERE codigo_hash = ?", (h,)).fetchone()
+                          " FROM aprovacoes WHERE codigo_hash = ?", (h,)).fetchone()
         if linha is None:
             raise CodigoInvalido()
         return Confirmacao(*linha)
@@ -107,7 +105,7 @@ class Confirmacoes:
         with self._conectar() as c:
             self._ler(c, h)
             # uma instrução só: duas respostas ao mesmo tempo não passam as duas
-            cur = c.execute("UPDATE confirmacoes SET respondida_em = ?, resposta = ?, motivo = ?"
+            cur = c.execute("UPDATE aprovacoes SET respondida_em = ?, resposta = ?, motivo = ?"
                             " WHERE codigo_hash = ? AND respondida_em IS NULL AND expira > ?",
                             (_iso(agora), resposta, motivo, h, _iso(agora)))
             if cur.rowcount != 1:
@@ -117,17 +115,17 @@ class Confirmacoes:
     def reabrir(self, codigo: str) -> None:
         """Desfaz a resposta quando o efeito dela não chegou a ser gravado; o prazo continua o mesmo."""
         with self._conectar() as c:
-            c.execute("UPDATE confirmacoes SET respondida_em = NULL, resposta = NULL, motivo = ''"
+            c.execute("UPDATE aprovacoes SET respondida_em = NULL, resposta = NULL, motivo = ''"
                       " WHERE codigo_hash = ?", (_hash(codigo),))
 
     def aberto(self, demanda: str, tipo: str, versao: str, agora: datetime) -> bool:
         """Já há link sem resposta e no prazo para esta versão do artefato?"""
         with self._conectar() as c:
-            return c.execute("SELECT 1 FROM confirmacoes WHERE demanda = ? AND tipo = ? AND versao = ?"
+            return c.execute("SELECT 1 FROM aprovacoes WHERE demanda = ? AND tipo = ? AND versao = ?"
                              " AND respondida_em IS NULL AND expira > ?",
                              (demanda, tipo, versao, _iso(agora))).fetchone() is not None
 
     def descartar(self, codigo: str) -> None:
         """Apaga um pedido cujo aviso não saiu: ninguém tem o link."""
         with self._conectar() as c:
-            c.execute("DELETE FROM confirmacoes WHERE codigo_hash = ? AND respondida_em IS NULL", (_hash(codigo),))
+            c.execute("DELETE FROM aprovacoes WHERE codigo_hash = ? AND respondida_em IS NULL", (_hash(codigo),))
