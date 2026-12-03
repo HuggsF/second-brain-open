@@ -5,11 +5,13 @@ repetição do OpenBot é tg-<chat>-<mensagem>) e guarda a entrega; `consultar`,
 terminar. A resposta sai sem pedido de ok (pedido do mantenedor, 2026-12-03), pela outbox, uma vez, em resposta à
 mensagem dele, e só quando faz sentido: vazia, eco da mensagem ou do pedido, ou igual à última resposta enviada não
 sai. Falha e prazo vencido viram um aviso curto. O OpenBot roda como `openbot`; a ponte só fala com o relay
-(`scripts/openbot_relay.py`) por um socket Unix, sem ver o token dele.
+(`scripts/openbot_relay.py`) por um socket Unix, sem ver o token dele. Mensagem que começa com `@prefixo` vai ao
+agente do mapa de HUGGSOS_ROTAS; sem prefixo, ao agente padrão do relay.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 from datetime import datetime, timedelta, timezone
@@ -31,10 +33,11 @@ JANELA_PORTAO = timedelta(days=30)
 _INICIO = "ponte-inicio"
 _TABELA = ("CREATE TABLE IF NOT EXISTS ponte (id_externo TEXT PRIMARY KEY, estado TEXT NOT NULL,"
            " tentativas INTEGER NOT NULL DEFAULT 0, entrega TEXT, resposta TEXT, seq INTEGER,"
-           " criada TEXT NOT NULL, atualizada TEXT NOT NULL)")
+           " criada TEXT NOT NULL, atualizada TEXT NOT NULL, agente TEXT)")
 PEDIDO = ("Mensagem do Hugo pelo Telegram. Responda em português, curto, como resposta de chat; a sua resposta "
           "volta para o Telegram dele.\n\n{texto}")
 _CABECA = "mensagem do hugo pelo telegram"
+_PREFIXO = re.compile(r"^@([a-z0-9_-]{1,30})\b\s*", re.IGNORECASE)
 _FIM = {"failed", "interrupted", "cancelled"}
 
 
@@ -44,6 +47,44 @@ class PonteFalhou(Exception):
 
 def _normal(texto: str) -> str:
     return re.sub(r"\s+", " ", (texto or "").strip().lower())
+
+
+def _preparar(c) -> None:
+    with c:
+        c.execute(_TABELA)
+        if "agente" not in {r[1] for r in c.execute("PRAGMA table_info(ponte)")}:  # banco de antes do roteamento
+            c.execute("ALTER TABLE ponte ADD COLUMN agente TEXT")
+
+
+def rotas(caminho: str | None) -> dict[str, str]:
+    """{prefixo: nome do agente} do arquivo de HUGGSOS_ROTAS (uma linha `prefixo=Nome` por rota); sem arquivo, vazio."""
+    try:
+        linhas = Path(caminho).read_text(encoding="utf-8").splitlines() if caminho else []
+    except OSError:
+        return {}
+    mapa = {}
+    for linha in linhas:
+        prefixo, igual, nome = linha.strip().partition("=")
+        prefixo = prefixo.strip().lower().removeprefix("@")
+        if igual and prefixo and nome.strip() and not prefixo.startswith("#"):
+            mapa[prefixo] = nome.strip()
+    return mapa
+
+
+def _rotear(texto: str, mapa: dict[str, str]) -> tuple[str | None, str, str | None]:
+    """(agente, texto para ele, prefixo desconhecido): sem prefixo, o agente é o padrão (None)."""
+    achado = _PREFIXO.match(texto.lstrip())
+    if not achado:
+        return None, texto, None
+    prefixo = achado.group(1).lower()
+    if prefixo not in mapa:
+        return None, texto, prefixo
+    return mapa[prefixo], texto.lstrip()[achado.end():], None
+
+
+def _desconhecido(prefixo: str, mapa: dict[str, str]) -> str:
+    lista = f"Agentes: {', '.join('@' + p for p in sorted(mapa))}." if mapa else "Nenhum agente além do padrão."
+    return f"Não conheço @{prefixo}. {lista}"
 
 
 def linha_do_portao(db_path: Path, agora: datetime) -> str:
@@ -58,8 +99,7 @@ def espera_do_telegram(db_path: Path) -> int:
     """Segundos de long polling da próxima volta: curto enquanto alguma resposta do agente está pendente."""
     c = banco.conectar(db_path)
     try:
-        with c:
-            c.execute(_TABELA)
+        _preparar(c)
         aberta = c.execute("SELECT 1 FROM ponte WHERE estado = 'aguardando' LIMIT 1").fetchone()
     finally:
         c.close()
@@ -71,8 +111,8 @@ def iniciar(db_path: Path, agora: datetime) -> None:
     coletores.preparar(db_path)
     c = banco.conectar(db_path)
     try:
+        _preparar(c)
         with c:
-            c.execute(_TABELA)
             c.execute("INSERT OR IGNORE INTO posicoes (consumidor, evento_id) VALUES (?, ?)",
                       (_INICIO, int(agora.timestamp())))
     finally:
@@ -94,15 +134,18 @@ def _avisar_falha(c, id_externo: str, motivo: str, agora: datetime) -> None:
                        "responder_a": int(mid) if mid.isdigit() else None}, agora)
 
 
-def _decidir(c, db_path: Path, id_externo: str, texto: str, resposta: str, agora: datetime) -> str:
+def _decidir(c, db_path: Path, id_externo: str, texto: str, resposta: str, agora: datetime,
+             agente: str | None = None) -> str:
     """Valida e, se fizer sentido, põe a resposta na outbox; tudo numa transação com o estado."""
     resposta = (resposta or "").strip()[:MAX_RESPOSTA]
     with c:
         espera = pulsos.comecar(c)
-        # a "mensagem anterior" é a última resposta posta na fila que não falhou, na ordem em que foram postas
+        # a "mensagem anterior" é a última resposta do mesmo agente posta na fila que não falhou, na ordem em que
+        # foram postas; o agente padrão conta como vazio
         anterior = c.execute(
             "SELECT p.resposta FROM ponte p LEFT JOIN outbox o ON o.chave = 'ponte:' || p.id_externo"
-            " WHERE p.estado = 'enviada' AND COALESCE(o.status, '') != 'falhou' ORDER BY p.seq DESC LIMIT 1").fetchone()
+            " WHERE p.estado = 'enviada' AND COALESCE(o.status, '') != 'falhou' AND COALESCE(p.agente, '') = ?"
+            " ORDER BY p.seq DESC LIMIT 1", (agente or "",)).fetchone()
         r = _normal(resposta)
         if not r:
             estado = "vazia"
@@ -134,24 +177,28 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
     """Uma volta: manda as mensagens novas e consulta as entregas abertas; devolve {id_externo: estado} do que mudou."""
     c = banco.conectar(db_path)
     try:
-        with c:
-            c.execute(_TABELA)
+        _preparar(c)
         inicio = c.execute("SELECT evento_id FROM posicoes WHERE consumidor = ?", (_INICIO,)).fetchone()
         if not inicio:
             return {}
         desde = coletores._iso(datetime.fromtimestamp(inicio[0], timezone.utc))
         linhas = c.execute(
-            "SELECT k.id_externo, k.texto, p.estado, p.tentativas, p.entrega, p.criada FROM coletas k"
+            "SELECT k.id_externo, k.texto, p.estado, p.tentativas, p.entrega, p.criada, p.agente FROM coletas k"
             " LEFT JOIN ponte p ON p.id_externo = k.id_externo WHERE k.fonte = 'telegram' AND k.quando >= ?"
             " AND (p.estado IS NULL OR p.estado IN ('nova', 'pendente', 'aguardando')) ORDER BY k.quando, k.id",
             (desde,)).fetchall()
         mudou = {}
-        for id_externo, texto, estado, tentativas, entrega, criada in linhas:
+        mapa = rotas(os.environ.get("HUGGSOS_ROTAS"))  # relido a cada volta: o arquivo é pequeno
+        for id_externo, texto, estado, tentativas, entrega, criada, agente in linhas:
             chat, _, mid = id_externo.partition(":")
-            if estado is None and pausa.comando(texto):
+            desconhecido = None
+            if estado != "aguardando":
+                agente, pedido, desconhecido = _rotear(texto, mapa)
+            if estado is None and (pausa.comando(texto) or desconhecido):
                 with c:
                     espera = pulsos.comecar(c)
-                    resposta = _aplicar_comando(c, db_path, pausa.comando(texto), agora)
+                    resposta = (_aplicar_comando(c, db_path, pausa.comando(texto), agora) if pausa.comando(texto)
+                                else _desconhecido(desconhecido, mapa))
                     outbox.enfileirar(c, EFEITO_TEXTO, f"ponte:{id_externo}", "no_maximo_uma",
                                       {"texto": resposta, "responder_a": int(mid) if mid.isdigit() else None}, agora)
                     _gravar(c, id_externo, agora, estado="comando", resposta=resposta)
@@ -160,7 +207,7 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
                 continue
             if estado != "aguardando":
                 try:
-                    entrega = relay.enviar(PEDIDO.format(texto=texto), f"tg-{chat}-{mid}")
+                    entrega = relay.enviar(PEDIDO.format(texto=pedido), f"tg-{chat}-{mid}", agente=agente)
                 except PonteFalhou as exc:
                     with c:
                         n = (tentativas or 0) + 1
@@ -171,16 +218,17 @@ def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
                     mudou[id_externo] = "falhou" if n >= MAX_TENTATIVAS else "pendente"
                     continue
                 with c:
-                    _gravar(c, id_externo, agora, estado="aguardando", entrega=entrega)
+                    _gravar(c, id_externo, agora, estado="aguardando", entrega=entrega, agente=agente)
                 mudou[id_externo] = "aguardando"
                 criada = criada or agora.isoformat()
             try:
-                estado_entrega = relay.consultar(entrega)
+                estado_entrega = relay.consultar(entrega, agente=agente)
             except PonteFalhou:
                 continue  # relay ou OpenBot fora agora: a entrega segue aberta e é lida na próxima volta
             status = estado_entrega.get("status")
             if status == "completed":
-                mudou[id_externo] = _decidir(c, db_path, id_externo, texto, estado_entrega.get("resposta") or "", agora)
+                mudou[id_externo] = _decidir(c, db_path, id_externo, texto, estado_entrega.get("resposta") or "", agora,
+                                            agente)
             elif status in _FIM:
                 with c:
                     _gravar(c, id_externo, agora, estado="falhou")

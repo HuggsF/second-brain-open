@@ -21,16 +21,17 @@ class RelayFalso:
     """enviar devolve uma entrega; consultar devolve o que o teste pôs em `entregas` (running por padrão)."""
 
     def __init__(self):
-        self.enviados, self.entregas, self.falhar_envio = [], {}, 0
+        self.enviados, self.entregas, self.falhar_envio, self.consultas = [], {}, 0, []
 
-    def enviar(self, texto, id):
+    def enviar(self, texto, id, agente=None):
         if self.falhar_envio:
             self.falhar_envio -= 1
             raise ponte.PonteFalhou("OpenBot fora")
-        self.enviados.append((texto, id))
+        self.enviados.append((texto, id, agente))
         return f"d-{id}"
 
-    def consultar(self, entrega):
+    def consultar(self, entrega, agente=None):
+        self.consultas.append((entrega, agente))
         return self.entregas.get(entrega, {"status": "running", "resposta": None, "espera_pessoa": False})
 
     def responde(self, mid, texto):
@@ -58,7 +59,7 @@ class PonteTests(unittest.TestCase):
     def test_mensagem_vai_ao_agente_e_resposta_volta_sem_pedir_ok(self):
         self._msg(1, "que horas roda o backup?")
         self.assertEqual(self._rodar(), {"42:1": "aguardando"})
-        ((texto, id),) = self.relay.enviados
+        ((texto, id, _),) = self.relay.enviados
         self.assertIn("que horas roda o backup?", texto)
         self.assertEqual(id, "tg-42-1")
         self.assertEqual(self._rodar(), {})  # o agente ainda trabalha: não manda de novo
@@ -245,6 +246,74 @@ class PonteTests(unittest.TestCase):
         self._rodar()
         self.assertEqual([t for t, _ in self._enviados()],
                          ["Rodando.\nPortão (30 dias): Esteira 4/5 (pronto para o próximo dono), Outro 0/1."])
+
+    def _rotas(self, texto):
+        arquivo = Path(self.db).parent / "rotas.txt"
+        arquivo.write_text(texto, encoding="utf-8")
+        patcher = mock.patch.dict("os.environ", {"HUGGSOS_ROTAS": str(arquivo)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_rotas_le_o_mapa(self):
+        arquivo = Path(self.db).parent / "r.txt"
+        arquivo.write_text("# mapa\n\nesteira = Esteira de entrega\n@Dev=Dev\nsem-igual\n", encoding="utf-8")
+        self.assertEqual(ponte.rotas(str(arquivo)), {"esteira": "Esteira de entrega", "dev": "Dev"})
+        self.assertEqual(ponte.rotas(None), {})
+        self.assertEqual(ponte.rotas(str(arquivo) + ".falta"), {})
+
+    def test_prefixo_conhecido_vai_ao_agente_e_a_consulta_tambem(self):
+        self._rotas("esteira=Esteira\n")
+        self._msg(1, "@Esteira  como está a DEM-001?")
+        self.assertEqual(self._rodar(), {"42:1": "aguardando"})
+        ((texto, id, agente),) = self.relay.enviados
+        self.assertTrue(texto.endswith("\n\ncomo está a DEM-001?"))
+        self.assertEqual((id, agente), ("tg-42-1", "Esteira"))
+        self.relay.responde(1, "Em spike.")
+        self.assertEqual(self._rodar(), {"42:1": "enviada"})
+        self.assertEqual(self.relay.consultas[-1], ("d-tg-42-1", "Esteira"))
+        self.assertEqual(sqlite3.connect(self.db).execute("SELECT agente FROM ponte").fetchone(), ("Esteira",))
+
+    def test_prefixo_desconhecido_responde_a_lista_sem_chamar_o_relay(self):
+        self._rotas("esteira=Esteira\ndev=Dev\n")
+        self._msg(1, "@x faz isso")
+        self.assertEqual(self._rodar(), {"42:1": "comando"})
+        self.assertEqual(self.relay.enviados, [])
+        self.assertEqual(self._enviados(), [("Não conheço @x. Agentes: @dev, @esteira.", 1)])
+        self.assertEqual(self._rodar(), {})
+
+    def test_prefixo_sem_mapa(self):
+        self._msg(1, "@x oi")
+        self._rodar()
+        self.assertEqual(self._enviados(), [("Não conheço @x. Nenhum agente além do padrão.", 1)])
+        self.assertEqual(self.relay.enviados, [])
+
+    def test_sem_prefixo_vai_ao_padrao(self):
+        self._rotas("esteira=Esteira\n")
+        self._msg(1, "oi")
+        self._rodar()
+        self.assertEqual(self.relay.enviados[0][2], None)
+
+    def test_repeticao_vale_por_agente(self):
+        self._rotas("esteira=Esteira\n")
+        self._msg(1, "oi", minutos=3)
+        self._msg(2, "@esteira oi", minutos=2)
+        self._msg(3, "@esteira de novo", minutos=1)
+        for mid in (1, 2, 3):
+            self.relay.responde(mid, "Tudo certo.")
+        estados = self._rodar()
+        self.assertEqual(estados, {"42:1": "enviada", "42:2": "enviada", "42:3": "repetida"})
+        self.assertEqual(self._enviados(), [("Tudo certo.", 1), ("Tudo certo.", 2)])
+
+    def test_coluna_agente_entra_em_banco_antigo(self):
+        c = sqlite3.connect(self.db)
+        c.execute("DROP TABLE ponte")  # a de iniciar já tem a coluna
+        c.execute("CREATE TABLE ponte (id_externo TEXT PRIMARY KEY, estado TEXT NOT NULL, tentativas INTEGER NOT NULL"
+                  " DEFAULT 0, entrega TEXT, resposta TEXT, seq INTEGER, criada TEXT NOT NULL, atualizada TEXT NOT NULL)")
+        c.commit()
+        c.close()
+        self._msg(1, "oi")
+        self.assertEqual(self._rodar(), {"42:1": "aguardando"})
+        self.assertEqual(ponte.espera_do_telegram(self.db), ponte.ESPERA_CURTA_S)
 
 
 class RelayClienteTests(unittest.TestCase):
