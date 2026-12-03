@@ -1298,6 +1298,48 @@ def ponte_cmd(relay, uma_vez):
             return
 
 
+@cli.group("politica")
+def politica_grupo():
+    """Política de autonomia (ADR-008): aprova sozinha a triagem de baixo risco; o resto vai ao mantenedor."""
+
+
+@politica_grupo.command("avaliar")
+@click.option("--demanda", default=None, help="Só esta demanda (DEM-NNN)")
+@click.option("--aplicar", is_flag=True, help="Grava a decisão e move para spike a demanda aprovada")
+def politica_avaliar(demanda, aplicar):
+    """Decisão da política para cada demanda em intake com triagem."""
+    from datetime import datetime, timezone
+    from core import pausa, politica
+    from core.agente import servico
+    from core.demand_lifecycle import Phase
+    from core.local_tasks.answer import default_budget_tracker
+    from core.local_tasks.profile import load_profile
+    svc, _ = _servico_demandas()
+    perfil = load_profile()
+    tracker = default_budget_tracker(perfil) if perfil.budget is not None else None
+    # sem orçamento no perfil, o disponível é 0 e nada passa sozinho
+    estimativa = perfil.budget.por_demanda_usd if perfil.budget is not None else 0.0
+    if demanda:
+        alvo = _demanda_ou_sai(svc, _id_demanda(demanda))
+        demandas = [alvo] if alvo.phase == Phase.INTAKE else []
+    else:
+        demandas = svc.list_demands(Phase.INTAKE, limit=1000)
+    for d in demandas:
+        if not (d.artefacts or {}).get("triagem"):
+            continue
+        agora = datetime.now(timezone.utc)
+        disp = servico.disponivel(settings.demands_db, tracker, agora, demanda=d.id) if tracker else 0.0
+        if aplicar:
+            decisao = politica.aplicar(svc, settings.demands_db, d.id, agora, disponivel_usd=disp,
+                                       estimativa_usd=estimativa)
+        else:
+            decisao = politica.avaliar(d, em_andamento=politica.em_andamento(svc), disponivel_usd=disp,
+                                       estimativa_usd=estimativa, pausado=pausa.pausado(settings.demands_db))
+        click.echo(f"{d.id}: {'aprova' if decisao.aprova else 'vai ao mantenedor'}")
+        for motivo in decisao.motivos:
+            click.echo(f"  - {motivo}")
+
+
 @cli.command("vigia")
 @click.option("--estado", "so_estado", is_flag=True, help="Mostra os pulsos e as travas de hoje, sem enviar nada")
 def vigia_cmd(so_estado):
