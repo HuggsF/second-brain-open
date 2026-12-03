@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Optional
 
+from core import pausa
 from core.confirmacoes import Confirmacoes
 from core.nucleo import banco, outbox, reservas
 from core.nucleo.execucoes import LEASE, Estado, Execucao, Execucoes, LeasePerdido, TransicaoInvalida
@@ -179,7 +180,7 @@ def rodar(db_path: Path, execucao_id: int, dono: str,
     exs = Execucoes(db_path)
     while True:
         ex = exs.ler(execucao_id)
-        if ex.estado != Estado.EM_EXECUCAO:
+        if ex.estado != Estado.EM_EXECUCAO or pausa.pausado(db_path):  # pausado: o próximo passo espera /retomar
             return ex
         feitos = list(ex.checkpoint.get("_feitos", []))
         if callable(passos):

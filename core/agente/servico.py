@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
+from core import pausa
 from core.agente.react import ESQUEMA, ESQUEMA_LOCAL, Agente, Ferramenta
 from core.cost import CostRecord
 from core.nucleo import banco, motor
@@ -117,7 +118,9 @@ def pedir(db_path: Path, objetivo: str, agora: datetime, demanda: str = "") -> i
 
 def rodar_uma(db_path: Path, dono: str, fabricar: Callable[[str], Agente], tracker,
               agora: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Optional[Execucao]:
-    """Toma uma execução do agente (nova ou aprovada) e roda até parar; None se não há nenhuma."""
+    """Toma uma execução do agente (nova ou aprovada) e roda até parar; None se não há nenhuma ou se está pausado."""
+    if pausa.pausado(db_path):
+        return None
     ex = Execucoes(db_path).tomar(dono, agora(), tipos={TIPO})
     if ex is None:
         return None

@@ -33,6 +33,8 @@ _TABELAS = (
     "CREATE TABLE IF NOT EXISTS reservas (id INTEGER PRIMARY KEY AUTOINCREMENT, execucao_id INTEGER,"
     " chave TEXT NOT NULL UNIQUE, estimado REAL NOT NULL, real REAL, status TEXT NOT NULL DEFAULT 'reservada',"
     " criada TEXT NOT NULL, atualizada TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS interruptores (nome TEXT PRIMARY KEY, ligado INTEGER NOT NULL, quando TEXT NOT NULL,"
+    " quem TEXT NOT NULL)",
 )
 _INDICES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS eventos_externo ON eventos (fonte, id_externo) WHERE id_externo IS NOT NULL",
