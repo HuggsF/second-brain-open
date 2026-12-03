@@ -17,7 +17,7 @@ from core.nucleo import banco
 
 # só ids, tipos e nomes: nada que copie texto da demanda para o registro
 DADOS_PERMITIDOS = frozenset({"artefato", "fase_de", "fase_para", "resposta", "tipo_confirmacao",
-                              "evento_origem", "bytes"})
+                              "evento_origem", "bytes", "origem"})
 
 
 @dataclass
