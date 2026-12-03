@@ -1264,7 +1264,7 @@ def ponte_cmd(relay, uma_vez):
     from core import coletores, ponte
     from core.avisos import AvisoFalhou
     ponte.iniciar(settings.demands_db, datetime.now(timezone.utc))
-    perguntar = ponte.perguntar_ao_relay(relay)
+    cliente_relay = ponte.RelaySocket(relay)
     while True:
         try:
             coletores.coletar_telegram(settings.demands_db, datetime.now(timezone.utc), espera=0 if uma_vez else 25)
@@ -1272,7 +1272,7 @@ def ponte_cmd(relay, uma_vez):
             click.echo(f"ponte: Telegram ({exc})", err=True)
             if not uma_vez:
                 time.sleep(10)
-        for id_externo, estado in ponte.processar(settings.demands_db, perguntar, datetime.now(timezone.utc)).items():
+        for id_externo, estado in ponte.processar(settings.demands_db, cliente_relay, datetime.now(timezone.utc)).items():
             click.echo(f"ponte: {id_externo} {estado}")
         if uma_vez:
             return

@@ -56,10 +56,13 @@ def credenciais() -> tuple[str, str]:
     return chat, token
 
 
-def enviar(texto: str, cliente: httpx.Client | None = None, botao: tuple[str, str] | None = None) -> None:
-    """*botao* (rótulo, https) vira um botão de link embaixo da mensagem."""
+def enviar(texto: str, cliente: httpx.Client | None = None, botao: tuple[str, str] | None = None,
+           responder_a: int | None = None) -> None:
+    """*botao* (rótulo, https) vira um botão de link embaixo da mensagem; *responder_a* cita uma mensagem do chat."""
     chat, token = credenciais()
     corpo = {"chat_id": chat, "text": texto, "disable_web_page_preview": True}
+    if isinstance(responder_a, int) and not isinstance(responder_a, bool):
+        corpo["reply_parameters"] = {"message_id": responder_a, "allow_sending_without_reply": True}
     if botao:
         rotulo, url = botao
         if not url.startswith("https://"):

@@ -15,81 +15,137 @@ from core.nucleo.outbox import Outbox
 AGORA = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
 
 
+class RelayFalso:
+    """enviar devolve uma entrega; consultar devolve o que o teste pôs em `entregas` (running por padrão)."""
+
+    def __init__(self):
+        self.enviados, self.entregas, self.falhar_envio = [], {}, 0
+
+    def enviar(self, texto, id):
+        if self.falhar_envio:
+            self.falhar_envio -= 1
+            raise ponte.PonteFalhou("OpenBot fora")
+        self.enviados.append((texto, id))
+        return f"d-{id}"
+
+    def consultar(self, entrega):
+        return self.entregas.get(entrega, {"status": "running", "resposta": None, "espera_pessoa": False})
+
+    def responde(self, mid, texto):
+        self.entregas[f"d-tg-42-{mid}"] = {"status": "completed", "resposta": texto}
+
+
 class PonteTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.db = Path(tmp.name) / "demands.db"
         ponte.iniciar(self.db, AGORA - timedelta(minutes=5))
-        self.perguntas = []
+        self.relay = RelayFalso()
 
     def _msg(self, mid, texto, minutos=1):
         coletores.guardar(self.db, [("telegram", f"42:{mid}", (AGORA - timedelta(minutes=minutos)).isoformat(), texto)],
                           AGORA)
 
-    def _agente(self, *respostas):
-        fila = list(respostas)
-
-        def perguntar(texto, id):
-            self.perguntas.append((texto, id))
-            r = fila.pop(0)
-            if isinstance(r, Exception):
-                raise r
-            return r
-        return perguntar
+    def _rodar(self, agora=AGORA):
+        return ponte.processar(self.db, self.relay, agora)
 
     def _enviados(self):
-        return [i.dados["texto"] for i in Outbox(self.db).listar() if i.efeito == EFEITO_TEXTO]
+        return [(i.dados["texto"], i.dados.get("responder_a")) for i in Outbox(self.db).listar() if i.efeito == EFEITO_TEXTO]
 
     def test_mensagem_vai_ao_agente_e_resposta_volta_sem_pedir_ok(self):
         self._msg(1, "que horas roda o backup?")
-        feitas = ponte.processar(self.db, self._agente("Às 3h."), AGORA)
-        self.assertEqual(feitas, {"42:1": "enviada"})
-        ((texto, id),) = self.perguntas
+        self.assertEqual(self._rodar(), {"42:1": "aguardando"})
+        ((texto, id),) = self.relay.enviados
         self.assertIn("que horas roda o backup?", texto)
-        self.assertEqual(id, "tg-42-1")  # chave de repetição do OpenBot: reenviar não cria outra mensagem
-        self.assertEqual(self._enviados(), ["Às 3h."])
+        self.assertEqual(id, "tg-42-1")
+        self.assertEqual(self._rodar(), {})  # o agente ainda trabalha: não manda de novo
+        self.relay.responde(1, "Às 3h.")
+        self.assertEqual(self._rodar(), {"42:1": "enviada"})
+        self.assertEqual(self._enviados(), [("Às 3h.", 1)])  # em resposta à mensagem dele
         self.assertFalse([i for i in Outbox(self.db).listar() if i.efeito == "aviso.telegram"])  # sem pedido de ok
-        self.assertEqual(ponte.processar(self.db, self._agente(), AGORA), {})  # não pergunta de novo
+        self.assertEqual(self._rodar(), {})
+        self.assertEqual(len(self.relay.enviados), 1)
 
     def test_resposta_igual_a_anterior_nao_sai(self):
         self._msg(1, "oi")
         self._msg(2, "e agora?")
-        feitas = ponte.processar(self.db, self._agente("Tudo certo.", " tudo  certo. "), AGORA)
-        self.assertEqual(feitas, {"42:1": "enviada", "42:2": "repetida"})
-        self.assertEqual(self._enviados(), ["Tudo certo."])
+        self.relay.responde(1, "Tudo certo.")
+        self.relay.responde(2, " tudo  certo. ")
+        self.assertEqual(self._rodar(), {"42:1": "enviada", "42:2": "repetida"})
+        self.assertEqual(self._enviados(), [("Tudo certo.", 1)])
 
-    def test_eco_e_vazia_nao_saem(self):
+    def test_anterior_e_a_ultima_posta_na_fila_nao_a_mais_recente_pelo_relogio(self):
+        self._msg(1, "um")
+        self._msg(2, "dois")
+        self._msg(3, "tres")
+        self.relay.responde(1, "A")
+        self._rodar(AGORA + timedelta(hours=1))
+        self.relay.responde(2, "B")
+        self._rodar(AGORA)  # relógio voltou
+        self.relay.responde(3, "A")
+        self.assertEqual(self._rodar(AGORA), {"42:3": "enviada"})  # a anterior é B, não A
+
+    def test_eco_do_pedido_e_vazia_nao_saem(self):
         self._msg(1, "repete isso")
         self._msg(2, "e isso?")
-        feitas = ponte.processar(self.db, self._agente("Repete isso", "   "), AGORA)
-        self.assertEqual(feitas, {"42:1": "repetida", "42:2": "vazia"})
+        self._msg(3, "e aquilo?")
+        self.relay.responde(1, "Repete isso")
+        self.relay.responde(2, "   ")
+        self.relay.responde(3, "Mensagem do Hugo pelo Telegram. Responda em português...")
+        self.assertEqual(self._rodar(), {"42:1": "repetida", "42:2": "vazia", "42:3": "repetida"})
         self.assertEqual(self._enviados(), [])
 
-    def test_falha_tenta_de_novo_e_desiste(self):
+    def test_agente_esperando_pessoa_nao_perde_a_resposta(self):
         self._msg(1, "oi")
-        erro = ponte.PonteFalhou("OpenBot fora")
-        self.assertEqual(ponte.processar(self.db, self._agente(erro), AGORA), {"42:1": "pendente"})
-        self.assertEqual(ponte.processar(self.db, self._agente(erro, erro), AGORA), {"42:1": "pendente"})
-        self.assertEqual(ponte.processar(self.db, self._agente(erro), AGORA), {"42:1": "falhou"})
-        self.assertEqual(ponte.processar(self.db, self._agente(), AGORA), {})
-        self.assertEqual(self._enviados(), [])
+        self.relay.entregas["d-tg-42-1"] = {"status": "running", "resposta": None, "espera_pessoa": True}
+        for h in (1, 2, 5):
+            self.assertNotIn("falhou", self._rodar(AGORA + timedelta(hours=h)).values())
+        self.relay.responde(1, "olá")
+        self.assertEqual(self._rodar(AGORA + timedelta(hours=6)), {"42:1": "enviada"})
+        self.assertEqual(len(self.relay.enviados), 1)  # nunca reenviou a mensagem ao agente
+
+    def test_prazo_vencido_avisa(self):
+        self._msg(1, "oi")
+        self.relay.entregas["d-tg-42-1"] = {"status": "running", "resposta": None, "espera_pessoa": True}
+        self._rodar()
+        self.assertEqual(self._rodar(AGORA + timedelta(hours=25)), {"42:1": "expirada"})
+        ((texto, mid),) = self._enviados()
+        self.assertIn("espera alguém no OpenBot", texto)
+        self.assertEqual(self._rodar(AGORA + timedelta(hours=26)), {})
+
+    def test_falha_no_envio_tenta_de_novo_e_avisa(self):
+        self._msg(1, "oi")
+        self.relay.falhar_envio = 3
+        self.assertEqual(self._rodar(), {"42:1": "pendente"})
+        self.assertEqual(self._rodar(), {"42:1": "pendente"})
+        self.assertEqual(self._rodar(), {"42:1": "falhou"})
+        self.assertEqual(self._rodar(), {})
+        ((texto, _),) = self._enviados()
+        self.assertIn("Não consegui a resposta do OpenBot", texto)
+
+    def test_vez_do_agente_que_falha_avisa(self):
+        self._msg(1, "oi")
+        self.relay.entregas["d-tg-42-1"] = {"status": "failed"}
+        self.assertEqual(self._rodar(), {"42:1": "falhou"})
+        self.assertIn("failed", self._enviados()[0][0])
 
     def test_mensagem_de_antes_da_ponte_e_commit_ficam_fora(self):
         self._msg(1, "antiga", minutos=60)
         coletores.guardar(self.db, [("git:app", "a" * 40, AGORA.isoformat(), "feat: x")], AGORA)
-        self.assertEqual(ponte.processar(self.db, self._agente(), AGORA), {})
+        self.assertEqual(self._rodar(), {})
 
     def test_resposta_longa_e_cortada(self):
         self._msg(1, "conta tudo")
-        ponte.processar(self.db, self._agente("x" * 5000), AGORA)
-        (texto,) = self._enviados()
+        self.relay.responde(1, "x" * 5000)
+        self._rodar()
+        ((texto, _),) = self._enviados()
         self.assertEqual(len(texto), ponte.MAX_RESPOSTA)
 
     def test_iniciar_nao_volta_o_inicio(self):
         ponte.iniciar(self.db, AGORA + timedelta(days=1))
         self._msg(1, "oi")
-        self.assertEqual(ponte.processar(self.db, self._agente("olá"), AGORA), {"42:1": "enviada"})
+        self.assertEqual(self._rodar(), {"42:1": "aguardando"})
 
 
 class RelayClienteTests(unittest.TestCase):
@@ -118,18 +174,18 @@ class RelayClienteTests(unittest.TestCase):
         return caminho, recebido
 
     def test_pergunta_e_resposta(self):
-        caminho, recebido = self._servidor({"ok": True, "resposta": "Às 3h."})
-        self.assertEqual(ponte.perguntar_ao_relay(caminho)("oi", "tg-42-1"), "Às 3h.")
-        self.assertEqual(recebido, [{"texto": "oi", "id": "tg-42-1"}])
+        caminho, recebido = self._servidor({"ok": True, "entrega": "d1"})
+        self.assertEqual(ponte.RelaySocket(caminho).enviar("oi", "tg-42-1"), "d1")
+        self.assertEqual(recebido, [{"op": "enviar", "texto": "oi", "id": "tg-42-1"}])
 
     def test_erro_do_relay(self):
         caminho, _ = self._servidor({"ok": False, "erro": "o agente espera uma pessoa no OpenBot"})
         with self.assertRaises(ponte.PonteFalhou):
-            ponte.perguntar_ao_relay(caminho)("oi", "tg-42-1")
+            ponte.RelaySocket(caminho).enviar("oi", "tg-42-1")
 
     def test_sem_relay(self):
         with self.assertRaises(ponte.PonteFalhou):
-            ponte.perguntar_ao_relay("/nao/existe.sock")("oi", "tg-42-1")
+            ponte.RelaySocket("/nao/existe.sock").consultar("d1")
 
 
 if __name__ == "__main__":

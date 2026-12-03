@@ -50,6 +50,12 @@ class AvisosTests(unittest.TestCase):
         self.assertEqual(json.loads(p.content)["reply_markup"],
                          {"inline_keyboard": [[{"text": "Abrir", "url": "https://os.exemplo/confirmar/abc"}]]})
 
+    def test_resposta_a_uma_mensagem(self):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            avisos.enviar("olá", cliente=self._cliente(), responder_a=17)
+        (p,) = self.pedidos
+        self.assertEqual(json.loads(p.content)["reply_parameters"], {"message_id": 17, "allow_sending_without_reply": True})
+
     def test_variavel_ausente_chat_ou_token_estranho(self):
         sem_chat = {"TELEGRAM_TOKEN_ARQUIVO": str(self.arquivo)}
         for env in (sem_chat, {**self.env, "HUGGSOS_TELEGRAM_CHAT": "@outra_pessoa"},

@@ -89,10 +89,12 @@ def entregador_de_mensagem(enviar_aviso: Callable):
 
 
 def entregador_de_texto(enviar_aviso: Callable, limite: int = 3500):
-    """Texto montado pelos modelos do sistema (relatório semanal): sai como está."""
+    """Texto que sai como está (relatório semanal, resposta da ponte); `responder_a` cita a mensagem do mantenedor."""
     def entregar(it) -> None:
         try:
-            enviar_aviso(str(it.dados.get("texto") or "")[:limite])
+            mid = it.dados.get("responder_a")
+            texto = str(it.dados.get("texto") or "")[:limite]
+            enviar_aviso(texto, responder_a=mid) if isinstance(mid, int) else enviar_aviso(texto)
         except AvisoFalhou as exc:
             raise NaoSaiu(str(exc)) from None
         except AvisoIncerto as exc:

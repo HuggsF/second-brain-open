@@ -37,10 +37,9 @@ class Falso(BaseHTTPRequestHandler):
         if self.path.endswith("/pending"):
             return self._json(200, e.get("pendente", {"prompts": [], "approvals": [], "browserTakeovers": []}))
         if "/deliveries/" in self.path:
-            e["consultas"] = e.get("consultas", 0) + 1
-            fim = e["consultas"] >= 2
-            return self._json(200, {"id": "d1", "status": e.get("final", "completed") if fim else "running",
-                                    "answer": "Às 3h." if fim else None})
+            fim = "resposta" in e
+            return self._json(200, {"id": "d1", "status": "completed" if fim else "running",
+                                    "answer": e.get("resposta")})
         self._json(404, {})
 
     def do_POST(self):
@@ -62,42 +61,51 @@ class RelayTests(unittest.TestCase):
         troca.start()
         self.addCleanup(troca.stop)
 
-    def _responder(self, pedido):
-        return relay.responder(pedido, dormir=lambda s: None)
-
-    def test_manda_espera_e_devolve_a_resposta(self):
-        self.assertEqual(self._responder({"texto": "que horas?", "id": "tg-42-7"}), "Às 3h.")
+    def test_enviar_devolve_a_entrega(self):
+        self.assertEqual(relay.atender({"op": "enviar", "texto": "que horas?", "id": "tg-42-7"}),
+                         {"ok": True, "entrega": "d1"})
         ((caminho, corpo),) = Falso.estado["mensagens"]
         self.assertEqual(caminho, "/v1/agents/a1/messages")
         self.assertEqual(corpo, {"text": "que horas?", "clientMessageId": "tg-42-7"})
 
-    def test_agente_que_espera_pessoa_e_falha_viram_recusa_sem_token(self):
+    def test_consultar_ate_completar_e_mascarar_token(self):
+        self.assertEqual(relay.atender({"op": "consultar", "entrega": "d1"}),
+                         {"ok": True, "status": "running", "resposta": None, "espera_pessoa": False})
+        Falso.estado["resposta"] = f"Às 3h. token={TOKEN}"
+        r = relay.atender({"op": "consultar", "entrega": "d1"})
+        self.assertEqual((r["status"], r["resposta"]), ("completed", "Às 3h. token=[token]"))
+
+    def test_espera_pessoa_so_informa(self):
         Falso.estado["pendente"] = {"prompts": [], "approvals": [{"id": "x"}], "browserTakeovers": []}
-        with self.assertRaisesRegex(relay.Recusa, "espera uma pessoa"):
-            self._responder({"texto": "oi", "id": "tg-42-1"})
-        Falso.estado = {"agentes": [{"id": "a1", "name": "Huggs"}], "final": "failed"}
-        with self.assertRaises(relay.Recusa) as ctx:
-            self._responder({"texto": "oi", "id": "tg-42-2"})
-        self.assertNotIn(TOKEN, str(ctx.exception))
+        r = relay.atender({"op": "consultar", "entrega": "d1"})
+        self.assertEqual((r["status"], r["espera_pessoa"]), ("running", True))
 
     def test_pedido_ruim_e_varios_agentes(self):
-        for ruim in ({"texto": "", "id": "tg-1"}, {"texto": "oi", "id": "../x"}, ["oi"], {"texto": "x" * 9000, "id": "tg-1"}):
+        for ruim in ({"op": "enviar", "texto": "", "id": "tg-1"}, {"op": "enviar", "texto": "oi", "id": "../x"},
+                     ["oi"], {"op": "enviar", "texto": "x" * 9000, "id": "tg-1"}, {"op": "consultar", "entrega": "../a"},
+                     {"op": "apagar"}):
             with self.assertRaises(relay.Recusa):
-                self._responder(ruim)
+                relay.atender(ruim)
         Falso.estado["agentes"].append({"id": "a2", "name": "Outro"})
         with self.assertRaisesRegex(relay.Recusa, "2 agentes"):
-            self._responder({"texto": "oi", "id": "tg-42-3"})
+            relay.atender({"op": "enviar", "texto": "oi", "id": "tg-42-3"})
         with mock.patch.object(relay, "AGENTE", "huggs"):
-            self.assertEqual(self._responder({"texto": "oi", "id": "tg-42-3"}), "Às 3h.")
+            self.assertTrue(relay.atender({"op": "enviar", "texto": "oi", "id": "tg-42-3"})["ok"])
 
     def test_sem_automacao_e_url_fora_do_loopback(self):
         with mock.patch.object(relay, "AUTOMACAO", Path("/nao/existe")):
             with self.assertRaisesRegex(relay.Recusa, "Local scripts"):
-                self._responder({"texto": "oi", "id": "tg-42-1"})
-        (relay.AUTOMACAO / "url").write_text("http://exemplo.com:80")
-        with self.assertRaisesRegex(relay.Recusa, "loopback"):
-            self._responder({"texto": "oi", "id": "tg-42-1"})
+                relay.atender({"op": "enviar", "texto": "oi", "id": "tg-42-1"})
+        for url in ("http://exemplo.com:80", "http://127.0.0.1:1@outro.host/", "https://127.0.0.1:1"):
+            (relay.AUTOMACAO / "url").write_text(url)
+            with self.assertRaisesRegex(relay.Recusa, "loopback"):
+                relay.atender({"op": "consultar", "entrega": "d1"})
 
+    def test_erro_http_sem_token(self):
+        (relay.AUTOMACAO / "token").write_text("outro-token")
+        with self.assertRaises(relay.Recusa) as ctx:
+            relay.atender({"op": "consultar", "entrega": "d1"})
+        self.assertNotIn("outro-token", str(ctx.exception))
 
 if __name__ == "__main__":
     unittest.main()

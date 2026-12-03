@@ -19,7 +19,7 @@ from core import avisos
 from core.nucleo import banco
 
 RETENCAO = timedelta(days=30)
-MAX_TEXTO = 2000
+MAX_TEXTO = 4096  # o maior texto que o Telegram aceita numa mensagem
 _TABELA = ("CREATE TABLE IF NOT EXISTS coletas (id INTEGER PRIMARY KEY AUTOINCREMENT, fonte TEXT NOT NULL,"
            " id_externo TEXT NOT NULL, quando TEXT NOT NULL, texto TEXT NOT NULL, UNIQUE (fonte, id_externo))")
 _OFFSET = "coletor-telegram-offset"

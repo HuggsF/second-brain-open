@@ -138,13 +138,18 @@ ReadWritePaths=$BASE
 WantedBy=multi-user.target
 EOF
 fi
+# A ponte (abaixo) é o único leitor do Telegram quando existe o usuário openbot: só um consumidor de getUpdates por bot.
+PONTE=0
+if [ -f "$DESPACHANTE_ENV" ] && id openbot >/dev/null 2>&1; then PONTE=1; fi
+COLETOR="coletor rodar"
+if [ "$PONTE" = 1 ]; then COLETOR="coletor rodar --sem-telegram"; fi
 # Coletor de hora em hora (Fase 7): lê as mensagens do mantenedor ao bot e os commits do app, e propõe assuntos.
 # Briefing às 7h30 e relatório no domingo às 20h (Fase 6): só enfileiram; o despachante entrega. A chave por dia
 # e por semana na outbox impede mensagem repetida, então Persistent pode recuperar um disparo perdido.
 if [ -f "$DESPACHANTE_ENV" ]; then
   for nome in briefing:"briefing enviar":"*-*-* 07:30:00 America/Sao_Paulo" \
               relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo" \
-              coletor:"coletor rodar --sem-telegram":"*-*-* *:15:00"; do
+              "coletor:$COLETOR:*-*-* *:15:00"; do
     unidade=${nome%%:*}; resto=${nome#*:}; comando=${resto%%:*}; quando=${resto#*:}
     cat > /etc/systemd/system/huggsos-$unidade.service <<EOF
 [Unit]
@@ -186,13 +191,11 @@ fi
 # Ponte Telegram -> OpenBot. O relay roda como `openbot` (lê o token da automação do OpenBot, que nunca sai dele) e só
 # atende um socket Unix do grupo do cerebro; a ponte roda como cerebro e lê o Telegram por long polling.
 # O agente do OpenBot vem de $RUNTIME/openbot-agente (nome ou id), ou é o único com Local scripts ligado.
-PONTE=0
-if [ -f "$DESPACHANTE_ENV" ] && id openbot >/dev/null 2>&1; then
-  PONTE=1
+if [ "$PONTE" = 1 ]; then
   install -D -m 755 -o root -g root "$APP/scripts/openbot_relay.py" /usr/local/lib/huggsos/openbot_relay.py
   AGENTE_OPENBOT=""
   if [ -f "$RUNTIME/openbot-agente" ]; then
-    AGENTE_OPENBOT=$(tr -cd 'A-Za-z0-9 _.-' < "$RUNTIME/openbot-agente" | head -c 80)
+    AGENTE_OPENBOT=$(head -c 80 "$RUNTIME/openbot-agente" | tr -cd 'A-Za-z0-9 _.-')
   fi
   cat > /etc/systemd/system/huggsos-openbot.socket <<EOF
 [Unit]
@@ -202,7 +205,8 @@ Description=HuggsOS - relay da ponte para o OpenBot (socket)
 ListenStream=/run/huggsos-openbot/relay.sock
 Accept=yes
 MaxConnections=2
-SocketUser=openbot
+# o socket é do root: o openbot recebe só a conexão aceita, não pode abrir o socket a outros usuários
+SocketUser=root
 SocketGroup=$DONO
 SocketMode=0660
 
@@ -221,7 +225,7 @@ StandardOutput=socket
 StandardError=journal
 Environment="HUGGSOS_OPENBOT_AGENTE=$AGENTE_OPENBOT"
 ExecStart=/usr/bin/python3 -I /usr/local/lib/huggsos/openbot_relay.py
-RuntimeMaxSec=360
+RuntimeMaxSec=90
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -305,7 +309,8 @@ if [ "$AGENTE" = 1 ]; then
   systemctl restart huggsos-agente
 fi
 if [ "$PONTE" = 1 ]; then
-  systemctl enable --quiet --now huggsos-openbot.socket
+  systemctl enable --quiet huggsos-openbot.socket
+  systemctl restart huggsos-openbot.socket  # aplica mudança de dono ou modo do socket
   systemctl enable --quiet huggsos-ponte
   systemctl restart huggsos-ponte
 fi

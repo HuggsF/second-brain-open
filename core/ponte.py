@@ -1,17 +1,19 @@
 """Ponte Telegram → OpenBot: o que o mantenedor escreve ao bot vai ao agente do OpenBot, e a resposta volta.
 
-A resposta sai sem pedido de ok (pedido do mantenedor, 2026-12-03) pela outbox, uma vez por mensagem, e só quando faz
-sentido: vazia, eco da própria mensagem ou igual à última resposta enviada não sai. O OpenBot roda como o usuário
-`openbot`; a ponte fala com ele só por um relay num socket Unix (`deploy/openbot_relay.py`), sem ver o token dele.
+Cada mensagem passa por duas fases, sem bloquear: `enviar` põe a mensagem na fila do agente (uma vez; a chave de
+repetição do OpenBot é tg-<chat>-<mensagem>) e guarda a entrega; `consultar`, a cada volta, lê a entrega até ela
+terminar. A resposta sai sem pedido de ok (pedido do mantenedor, 2026-12-03), pela outbox, uma vez, em resposta à
+mensagem dele, e só quando faz sentido: vazia, eco da mensagem ou do pedido, ou igual à última resposta enviada não
+sai. Falha e prazo vencido viram um aviso curto. O OpenBot roda como `openbot`; a ponte só fala com o relay
+(`scripts/openbot_relay.py`) por um socket Unix, sem ver o token dele.
 """
 from __future__ import annotations
 
 import json
 import re
 import socket
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
 
 from core import coletores
 from core.briefing import EFEITO_TEXTO
@@ -19,16 +21,20 @@ from core.nucleo import banco, outbox
 
 MAX_RESPOSTA = 3500
 MAX_TENTATIVAS = 3
-ESPERA_RELAY_S = 330
+PRAZO = timedelta(hours=24)  # entrega que não termina nisso (agente esperando alguém, por exemplo) expira
+ESPERA_RELAY_S = 60
 _INICIO = "ponte-inicio"
 _TABELA = ("CREATE TABLE IF NOT EXISTS ponte (id_externo TEXT PRIMARY KEY, estado TEXT NOT NULL,"
-           " tentativas INTEGER NOT NULL DEFAULT 0, resposta TEXT, atualizada TEXT NOT NULL)")
+           " tentativas INTEGER NOT NULL DEFAULT 0, entrega TEXT, resposta TEXT, seq INTEGER,"
+           " criada TEXT NOT NULL, atualizada TEXT NOT NULL)")
 PEDIDO = ("Mensagem do Hugo pelo Telegram. Responda em português, curto, como resposta de chat; a sua resposta "
           "volta para o Telegram dele.\n\n{texto}")
+_CABECA = "mensagem do hugo pelo telegram"
+_FIM = {"failed", "interrupted", "cancelled"}
 
 
 class PonteFalhou(Exception):
-    """O agente não respondeu agora; a mensagem fica pendente e é tentada de novo."""
+    """O relay não atendeu agora; a mensagem fica como está e é tentada na próxima volta."""
 
 
 def _normal(texto: str) -> str:
@@ -48,68 +54,114 @@ def iniciar(db_path: Path, agora: datetime) -> None:
         c.close()
 
 
-def _pendentes(c) -> list[tuple[str, str]]:
-    inicio = c.execute("SELECT evento_id FROM posicoes WHERE consumidor = ?", (_INICIO,)).fetchone()
-    if not inicio:
-        return []
-    return c.execute(
-        "SELECT k.id_externo, k.texto FROM coletas k LEFT JOIN ponte p ON p.id_externo = k.id_externo"
-        " WHERE k.fonte = 'telegram' AND k.quando >= ? AND (p.estado IS NULL OR p.estado = 'pendente')"
-        " ORDER BY k.quando, k.id", (coletores._iso(datetime.fromtimestamp(inicio[0], timezone.utc)),)).fetchall()
+def _gravar(c, id_externo: str, agora: datetime, **campos) -> None:
+    c.execute("INSERT OR IGNORE INTO ponte (id_externo, estado, criada, atualizada) VALUES (?, 'nova', ?, ?)",
+              (id_externo, agora.isoformat(), agora.isoformat()))
+    sets = ", ".join(f"{k} = ?" for k in campos)
+    c.execute(f"UPDATE ponte SET {sets}, atualizada = ? WHERE id_externo = ?",
+              (*campos.values(), agora.isoformat(), id_externo))
 
 
-def processar(db_path: Path, perguntar: Callable[[str, str], str], agora: datetime) -> dict[str, str]:
-    """Leva cada mensagem nova ao agente; devolve {id_externo: estado} do que foi tratado nesta volta."""
+def _avisar_falha(c, id_externo: str, motivo: str, agora: datetime) -> None:
+    mid = id_externo.partition(":")[2]
+    outbox.enfileirar(c, EFEITO_TEXTO, f"ponte-falha:{id_externo}", "no_maximo_uma",
+                      {"texto": f"Não consegui a resposta do OpenBot para esta mensagem ({motivo}).",
+                       "responder_a": int(mid) if mid.isdigit() else None}, agora)
+
+
+def _decidir(c, id_externo: str, texto: str, resposta: str, agora: datetime) -> str:
+    """Valida e, se fizer sentido, põe a resposta na outbox; tudo numa transação com o estado."""
+    resposta = (resposta or "").strip()[:MAX_RESPOSTA]
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        # a "mensagem anterior" é a última resposta posta na fila que não falhou, na ordem em que foram postas
+        anterior = c.execute(
+            "SELECT p.resposta FROM ponte p LEFT JOIN outbox o ON o.chave = 'ponte:' || p.id_externo"
+            " WHERE p.estado = 'enviada' AND COALESCE(o.status, '') != 'falhou' ORDER BY p.seq DESC LIMIT 1").fetchone()
+        r = _normal(resposta)
+        if not r:
+            estado = "vazia"
+        elif r in (_normal(texto), _normal(anterior[0] if anterior else "")) or _CABECA in r:
+            estado = "repetida"  # eco da mensagem ou do pedido, ou a mesma resposta de antes: não sai de novo
+        else:
+            estado = "enviada"
+            mid = id_externo.partition(":")[2]
+            outbox.enfileirar(c, EFEITO_TEXTO, f"ponte:{id_externo}", "no_maximo_uma",
+                              {"texto": resposta, "responder_a": int(mid) if mid.isdigit() else None}, agora)
+        seq = c.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM ponte").fetchone()[0] if estado == "enviada" else None
+        _gravar(c, id_externo, agora, estado=estado, resposta=resposta, seq=seq)
+    return estado
+
+
+def processar(db_path: Path, relay, agora: datetime) -> dict[str, str]:
+    """Uma volta: manda as mensagens novas e consulta as entregas abertas; devolve {id_externo: estado} do que mudou."""
     c = banco.conectar(db_path)
     try:
         with c:
             c.execute(_TABELA)
-        feitas = {}
-        for id_externo, texto in _pendentes(c):
+        inicio = c.execute("SELECT evento_id FROM posicoes WHERE consumidor = ?", (_INICIO,)).fetchone()
+        if not inicio:
+            return {}
+        desde = coletores._iso(datetime.fromtimestamp(inicio[0], timezone.utc))
+        linhas = c.execute(
+            "SELECT k.id_externo, k.texto, p.estado, p.tentativas, p.entrega, p.criada FROM coletas k"
+            " LEFT JOIN ponte p ON p.id_externo = k.id_externo WHERE k.fonte = 'telegram' AND k.quando >= ?"
+            " AND (p.estado IS NULL OR p.estado IN ('nova', 'pendente', 'aguardando')) ORDER BY k.quando, k.id",
+            (desde,)).fetchall()
+        mudou = {}
+        for id_externo, texto, estado, tentativas, entrega, criada in linhas:
             chat, _, mid = id_externo.partition(":")
-            try:
-                resposta = perguntar(PEDIDO.format(texto=texto), f"tg-{chat}-{mid}")
-            except PonteFalhou:
+            if estado != "aguardando":
+                try:
+                    entrega = relay.enviar(PEDIDO.format(texto=texto), f"tg-{chat}-{mid}")
+                except PonteFalhou as exc:
+                    with c:
+                        n = (tentativas or 0) + 1
+                        _gravar(c, id_externo, agora, estado="falhou" if n >= MAX_TENTATIVAS else "pendente",
+                                tentativas=n)
+                        if n >= MAX_TENTATIVAS:
+                            _avisar_falha(c, id_externo, str(exc)[:120], agora)
+                    mudou[id_externo] = "falhou" if n >= MAX_TENTATIVAS else "pendente"
+                    continue
                 with c:
-                    c.execute("INSERT INTO ponte (id_externo, estado, tentativas, atualizada) VALUES (?, 'pendente', 1, ?)"
-                              " ON CONFLICT(id_externo) DO UPDATE SET tentativas = tentativas + 1,"
-                              " atualizada = excluded.atualizada", (id_externo, agora.isoformat()))
-                    c.execute("UPDATE ponte SET estado = 'falhou' WHERE id_externo = ? AND tentativas >= ?",
-                              (id_externo, MAX_TENTATIVAS))
-                    feitas[id_externo] = c.execute("SELECT estado FROM ponte WHERE id_externo = ?",
-                                                   (id_externo,)).fetchone()[0]
-                continue
-            resposta = (resposta or "").strip()[:MAX_RESPOSTA]
-            with c:
-                c.execute("BEGIN IMMEDIATE")
-                anterior = c.execute("SELECT resposta FROM ponte WHERE estado = 'enviada' ORDER BY atualizada DESC,"
-                                     " rowid DESC LIMIT 1").fetchone()
-                if not resposta:
-                    estado = "vazia"
-                elif _normal(resposta) in (_normal(texto), _normal(anterior[0] if anterior else "")):
-                    estado = "repetida"  # eco da mensagem ou a mesma resposta de antes: não manda de novo
-                else:
-                    estado = "enviada"
-                    outbox.enfileirar(c, EFEITO_TEXTO, f"ponte:{id_externo}", "no_maximo_uma", {"texto": resposta},
-                                      agora)
-                c.execute("INSERT INTO ponte (id_externo, estado, resposta, atualizada) VALUES (?, ?, ?, ?)"
-                          " ON CONFLICT(id_externo) DO UPDATE SET estado = excluded.estado,"
-                          " resposta = excluded.resposta, atualizada = excluded.atualizada",
-                          (id_externo, estado, resposta, agora.isoformat()))
-            feitas[id_externo] = estado
-        return feitas
+                    _gravar(c, id_externo, agora, estado="aguardando", entrega=entrega)
+                mudou[id_externo] = "aguardando"
+                criada = criada or agora.isoformat()
+            try:
+                estado_entrega = relay.consultar(entrega)
+            except PonteFalhou:
+                continue  # relay ou OpenBot fora agora: a entrega segue aberta e é lida na próxima volta
+            status = estado_entrega.get("status")
+            if status == "completed":
+                mudou[id_externo] = _decidir(c, id_externo, texto, estado_entrega.get("resposta") or "", agora)
+            elif status in _FIM:
+                with c:
+                    _gravar(c, id_externo, agora, estado="falhou")
+                    _avisar_falha(c, id_externo, f"a vez do agente terminou como {status}", agora)
+                mudou[id_externo] = "falhou"
+            elif agora - datetime.fromisoformat(criada) > PRAZO:
+                motivo = "o agente espera alguém no OpenBot" if estado_entrega.get("espera_pessoa") else "passou de 24h"
+                with c:
+                    _gravar(c, id_externo, agora, estado="expirada")
+                    _avisar_falha(c, id_externo, motivo, agora)
+                mudou[id_externo] = "expirada"
+        return mudou
     finally:
         c.close()
 
 
-def perguntar_ao_relay(caminho: str, espera_s: int = ESPERA_RELAY_S) -> Callable[[str, str], str]:
-    """Cliente do relay: uma linha JSON {texto, id} vai, uma linha JSON {ok, resposta|erro} volta."""
-    def perguntar(texto: str, id: str) -> str:
+class RelaySocket:
+    """Cliente do relay: uma linha JSON vai, uma linha JSON volta, por conexão."""
+
+    def __init__(self, caminho: str, espera_s: int = ESPERA_RELAY_S):
+        self.caminho, self.espera_s = caminho, espera_s
+
+    def _pedir(self, corpo: dict) -> dict:
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(espera_s)
-                s.connect(caminho)
-                s.sendall(json.dumps({"texto": texto, "id": id}, ensure_ascii=False).encode("utf-8") + b"\n")
+                s.settimeout(self.espera_s)
+                s.connect(self.caminho)
+                s.sendall(json.dumps(corpo, ensure_ascii=False).encode("utf-8") + b"\n")
                 dados = b""
                 while not dados.endswith(b"\n") and len(dados) < 1_000_000:
                     parte = s.recv(65536)
@@ -119,11 +171,19 @@ def perguntar_ao_relay(caminho: str, espera_s: int = ESPERA_RELAY_S) -> Callable
         except (OSError, AttributeError) as exc:  # AttributeError: plataforma sem AF_UNIX
             raise PonteFalhou(f"relay do OpenBot fora de alcance ({type(exc).__name__})") from None
         try:
-            corpo = json.loads(dados)
+            resposta = json.loads(dados)
         except ValueError:
             raise PonteFalhou("o relay respondeu algo que não é JSON") from None
-        if not isinstance(corpo, dict) or corpo.get("ok") is not True or not isinstance(corpo.get("resposta"), str):
-            erro = corpo.get("erro") if isinstance(corpo, dict) else None
-            raise PonteFalhou(f"o agente não respondeu: {str(erro or 'sem detalhe')[:200]}")
-        return corpo["resposta"]
-    return perguntar
+        if not isinstance(resposta, dict) or resposta.get("ok") is not True:
+            erro = resposta.get("erro") if isinstance(resposta, dict) else None
+            raise PonteFalhou(str(erro or "o relay recusou")[:200])
+        return resposta
+
+    def enviar(self, texto: str, id: str) -> str:
+        entrega = self._pedir({"op": "enviar", "texto": texto, "id": id}).get("entrega")
+        if not isinstance(entrega, str) or not entrega:
+            raise PonteFalhou("o relay não devolveu a entrega")
+        return entrega
+
+    def consultar(self, entrega: str) -> dict:
+        return self._pedir({"op": "consultar", "entrega": entrega})
