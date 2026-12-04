@@ -4,16 +4,18 @@ Cada volta (timer de 10 min): pausa, política nas demandas triadas em intake, e
 SPEC, uma geração da fase por vez. A geração é uma execução `fase` sob lease: reserva o orçamento, manda o pedido ao
 dono pelo relay e, nas voltas seguintes, consulta a entrega. Pronta, o portão da fase julga: passa e a demanda
 avança; reprova (ou a vez falha, ou passa de 24 h) e a fase volta ao dono numa geração nova. Na terceira devolução
-da mesma fase, BLOCKED. DEV fica parada até o executor de código (Fase 7); o digest mostra "espera executor".
+da mesma fase, BLOCKED. Em DEV, com `HUGGSOS_EXECUTOR_CODIGO=1` e um produtor, chama o executor de código;
+desligado, a demanda fica parada e o digest mostra "espera executor".
 """
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from core import evidencias, pausa, politica, portoes
+from core import evidencias, executor_codigo, pausa, politica, portoes
 from core.demand_lifecycle import Demand, DemandLifecycleService, MissingArtefactError, Phase
 from core.nucleo import banco, reservas
 from core.nucleo.execucoes import Estado, Execucoes
@@ -222,8 +224,36 @@ class _Volta:
         return "devolvida"
 
 
+def _config_executor() -> dict | None:
+    """repo, base e comando da suíte do ambiente; None se faltar algo ou o comando não for lista JSON de textos."""
+    repo, base = os.environ.get("HUGGSOS_REPO", "").strip(), os.environ.get("HUGGSOS_BASE", "").strip() or "main"
+    try:
+        testes = json.loads(os.environ.get("HUGGSOS_TESTES", ""))
+    except ValueError:
+        return None
+    if not repo or not isinstance(testes, list) or not testes or not all(isinstance(t, str) for t in testes):
+        return None
+    return {"repo": Path(repo), "base": base, "comando_testes": testes}
+
+
+def _dev(svc, db_path: Path, agora: datetime, produtor) -> dict[str, str]:
+    """Cada demanda em DEV numa vez do executor; o nome da fase nova, "devolvida" ou o que falta para rodar."""
+    mudou: dict[str, str] = {}
+    cfg = _config_executor()
+    for d in sorted(svc.list_demands(Phase.DEV, limit=1000), key=lambda d: (d.created_at, d.id)):
+        if produtor is None:
+            mudou[d.id] = "executor sem produtor (Fase 0)"
+        elif cfg is None:
+            mudou[d.id] = "executor sem configuração"
+        else:
+            executor_codigo.executar(svc, db_path, d.id, agora, produtor=produtor, **cfg)
+            fase = svc.get_demand(d.id).phase
+            mudou[d.id] = "devolvida" if fase == Phase.DEV else fase.value
+    return mudou
+
+
 def volta(svc: DemandLifecycleService, db_path: Path, relay, agora: datetime, *, donos, disponivel_usd: float,
-          estimativa_usd: float) -> dict[str, str]:
+          estimativa_usd: float, produtor=None) -> dict[str, str]:
     """Uma volta; devolve {demanda: estado} do que mudou ou espera (dono desligado, limite, orçamento)."""
     if pausa.pausado(db_path):
         return {}
@@ -234,6 +264,8 @@ def volta(svc: DemandLifecycleService, db_path: Path, relay, agora: datetime, *,
                                        estimativa_usd=estimativa_usd)
             if decisao.aprova:
                 mudou[d.id] = Phase.SPIKE.value
+    if executor_codigo.ligado():  # DEV antes de SPEC: a demanda que chega a DEV só roda na próxima volta
+        mudou.update(_dev(svc, db_path, agora, produtor))
     ligado = any(str(n).strip().lower() == DONO.lower() for n in donos)
     v = _Volta(svc, db_path, relay, agora, ligado, disponivel_usd, estimativa_usd)
     # SPEC antes de SPIKE: a demanda que passa da SPIKE só é mandada na próxima volta (uma mudança por volta)

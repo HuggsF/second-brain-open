@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from core import evidencias, orquestrador, politica
+from core import evidencias, executor_codigo, orquestrador, politica
 from core.briefing import BRASILIA, EFEITO_TEXTO
 from core.confirmacoes import Confirmacoes
 from core.demand_lifecycle import Phase
@@ -18,7 +18,7 @@ from core.nucleo import banco, outbox
 
 MAX_TEXTO = 3500
 MAX_LINHA = 200
-ATORES = ("politica", orquestrador.ATOR)
+ATORES = ("politica", orquestrador.ATOR, executor_codigo.ATOR)
 
 
 @dataclass
@@ -55,9 +55,10 @@ def precisa_de_voce(db_path: Path, svc) -> list[str]:
     linhas = [f"{d}: política recusou: {'; '.join(m)}" for d, m in politica.pendentes_do_mantenedor(db_path)]
     for d in svc.list_demands(Phase.BLOCKED, limit=1000):
         meta = d.blocked_metadata or {}
-        if meta.get("blocked_by") == orquestrador.ATOR:
-            linhas.append(f"{d.id}: bloqueada pelo orquestrador: {meta.get('waiting_on') or 'sem motivo'}")
+        if meta.get("blocked_by") in (orquestrador.ATOR, executor_codigo.ATOR):
+            linhas.append(f"{d.id}: bloqueada pelo {meta['blocked_by']}: {meta.get('waiting_on') or 'sem motivo'}")
     linhas += [f"{d.id}: espera executor" for d in svc.list_demands(Phase.DEV, limit=1000)]
+    linhas += [f"{d.id}: espera juiz" for d in svc.list_demands(Phase.REVIEW, limit=1000)]
     linhas += [f"{d}: {motivo}" for d, motivo in orquestrador.esperando(db_path)]
     return linhas
 

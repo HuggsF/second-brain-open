@@ -70,7 +70,13 @@ def test_secoes(svc):
               " ('a', 1, 0.25, 'liquidada', ?, ?)", (AGORA.isoformat(), AGORA.isoformat()))
     _sql(svc, "INSERT INTO descobertas (origem, assunto, demanda, criada) VALUES ('banco', 'pg', 'DEM-950', ?)",
          (AGORA.isoformat(),))
+    juiz = _em(svc, Phase.DEV)
+    svc.transition(juiz, Phase.REVIEW, actor="executor")
+    travada = _em(svc, Phase.DEV)
+    svc.block_demand(travada, waiting_on="3 devoluções no portão de dev: não reproduz", actor="executor")
     texto = digest.texto_do_digest(db, svc, AGORA)
+    assert f"{juiz}: espera juiz" in texto and f"{juiz}: dev → review" in texto
+    assert f"{travada}: bloqueada pelo executor: 3 devoluções no portão de dev" in texto
     assert "DEM-900: spike → spec" in texto and "DEM-901" not in texto and "DEM-902" not in texto
     assert f"{intake}: política recusou: T3 = sim" in texto
     assert f"{dev}: espera executor" in texto

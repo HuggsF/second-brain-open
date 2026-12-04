@@ -165,3 +165,42 @@ def test_terceira_devolucao_bloqueia(svc, repo):
     assert not _executar(svc, id, repo, vazio).passa
     d = svc.get_demand(id)
     assert d.phase == Phase.BLOCKED and d.blocked_metadata["blocked_by"] == "executor"
+
+
+class RelayParado:
+    def enviar(self, *a, **k):
+        raise AssertionError("DEV não vai ao relay")
+
+    def consultar(self, *a, **k):
+        raise AssertionError("DEV não vai ao relay")
+
+
+def _volta(svc, produtor):
+    from core import orquestrador
+    return orquestrador.volta(svc, svc.db_path, RelayParado(), AGORA, donos=(), disponivel_usd=0.0,
+                              estimativa_usd=0.0, produtor=produtor)
+
+
+def test_orquestrador_chama_o_executor_quando_ligado(svc, repo, monkeypatch):
+    id = _demanda(svc)
+    monkeypatch.setenv("HUGGSOS_EXECUTOR_CODIGO", "1")
+    monkeypatch.setenv("HUGGSOS_REPO", str(repo))
+    monkeypatch.setenv("HUGGSOS_BASE", "main")
+    monkeypatch.setenv("HUGGSOS_TESTES", json.dumps(SUITE))
+    produtor = BOM()
+    assert _volta(svc, produtor) == {id: "done"}
+    assert produtor.chamadas == [id] and _lote(svc) == [(id, f"demanda/{id}", "pronto")]
+
+
+def test_orquestrador_desligado_ou_sem_configuracao_espera(svc, repo, monkeypatch):
+    id = _demanda(svc)
+    produtor = BOM()
+    monkeypatch.delenv("HUGGSOS_EXECUTOR_CODIGO", raising=False)
+    assert _volta(svc, produtor) == {}
+    monkeypatch.setenv("HUGGSOS_EXECUTOR_CODIGO", "1")
+    monkeypatch.setenv("HUGGSOS_REPO", str(repo))
+    monkeypatch.setenv("HUGGSOS_TESTES", "não é json")
+    assert _volta(svc, produtor) == {id: "executor sem configuração"}
+    monkeypatch.setenv("HUGGSOS_TESTES", json.dumps(SUITE))
+    assert _volta(svc, None) == {id: "executor sem produtor (Fase 0)"}
+    assert produtor.chamadas == [] and svc.get_demand(id).phase == Phase.DEV
