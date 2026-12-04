@@ -147,3 +147,26 @@ def test_regras_de_visibilidade():
     assert ve_demanda(COLABORADORA, None) is False
     assert ve_demanda(COLABORADORA, "portal", {"papeis": ["colaboradora"]}) is True
     assert ve_demanda(COLABORADORA, "portal", None) is False  # projeto sem ficha
+
+
+def test_toda_rota_api_tem_papel_declarado():
+    """Rota /api nova sem decisão de papel quebra aqui: ou é só do mantenedor, ou está na lista dos dois papéis."""
+    from backend import painel_api
+    soltas = []
+    for rota in painel_api.criar_app().routes:
+        caminho = getattr(rota, "path", "")
+        if caminho != "/api" and not caminho.startswith("/api/"):
+            continue
+        if getattr(rota.endpoint, "papeis", None) == ("mantenedor",):
+            assert caminho not in painel_api.ROTAS_DOS_DOIS_PAPEIS, caminho
+        elif caminho not in painel_api.ROTAS_DOS_DOIS_PAPEIS:
+            soltas.append(caminho)
+    assert soltas == []
+
+
+def test_acesso_nao_carrega_starlette():
+    import subprocess
+    import sys
+    codigo = "import sys, core.acesso; print(any(m.startswith('starlette') for m in sys.modules))"
+    saida = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True, check=True)
+    assert saida.stdout.strip() == "False"

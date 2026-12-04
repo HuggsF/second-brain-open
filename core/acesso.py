@@ -4,7 +4,6 @@ O papel vem de um mapa e-mail -> papel; quem não está no mapa é recusado, nun
 """
 from __future__ import annotations
 
-import functools
 import json
 import time
 import urllib.request
@@ -16,7 +15,6 @@ from typing import Any, Callable, Dict, Literal, Optional
 import jwt
 import yaml
 from jwt.algorithms import RSAAlgorithm
-from starlette.responses import JSONResponse
 
 Papel = Literal["mantenedor", "colaboradora"]
 PAPEIS = ("mantenedor", "colaboradora")
@@ -118,14 +116,3 @@ def ve_demanda(ident: Identidade, projeto: Optional[str], ficha: Optional[Dict[s
         return True
     return bool(projeto) and ficha is not None and ve_projeto(ident, ficha)
 
-
-def exige(*papeis: Papel):
-    """Decorador de rota: quem não tem um dos papéis recebe 403, antes de a rota ler qualquer coisa."""
-    def decorar(rota):
-        @functools.wraps(rota)
-        async def envolta(request):
-            if request.state.identidade.papel not in papeis:
-                return JSONResponse({"erro": "sem acesso"}, status_code=403)
-            return await rota(request)
-        return envolta
-    return decorar

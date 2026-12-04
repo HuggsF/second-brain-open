@@ -6,6 +6,7 @@ sistema e não alcançam este socket, então não aprovam as próprias propostas
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import sys
@@ -43,7 +44,25 @@ MAX_NOTA = 200_000
 WEB_DIR = Path(__file__).resolve().parent.parent / "painel" / "dist"
 
 
-so_mantenedor = acesso.exige("mantenedor")
+def exige(*papeis: acesso.Papel):
+    """Decorador de rota: quem não tem um dos papéis recebe 403, antes de a rota ler qualquer coisa."""
+    def decorar(rota):
+        @functools.wraps(rota)
+        async def envolta(request):
+            if request.state.identidade.papel not in papeis:
+                return JSONResponse({"erro": "sem acesso"}, status_code=403)
+            return await rota(request)
+        envolta.papeis = papeis  # lido pelo inventário de rotas nos testes
+        return envolta
+    return decorar
+
+
+so_mantenedor = exige("mantenedor")
+
+# Rotas /api abertas aos dois papéis (cada uma filtra o que mostra); toda outra rota /api usa @so_mantenedor.
+ROTAS_DOS_DOIS_PAPEIS = {"/api/eu", "/api/projetos", "/api/projetos/{slug}", "/api/demandas", "/api/demandas/{id}",
+                         "/api/demandas/{id}/fase", "/api/demandas/{id}/bloquear", "/api/demandas/{id}/desbloquear",
+                         "/api/demandas/{id}/cancelar", "/api", "/api/{resto:path}"}
 
 
 def sincronizar_indice() -> None:
