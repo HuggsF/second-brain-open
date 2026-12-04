@@ -294,6 +294,9 @@ não por fase.
   assinatura do mantenedor, que não é ZDR.
 - Criar os agentes no OpenBot pela interface web (posso fazer pelo Chrome dele). Primeiro só o Esteira.
 - Credencial de push no VPS para o executor abrir PR.
+- Ligar os executores da Fase 7: `HUGGSOS_EXECUTOR_CODIGO=1` liga o executor de código (com `HUGGSOS_REPO`,
+  `HUGGSOS_BASE`, `HUGGSOS_TESTES` e o produtor da Fase 0); `HUGGSOS_MERGE_LOTE=1` liga o merge do lote (com
+  `HUGGSOS_DEPLOY` opcional).
 - Merge em `main` deste trabalho.
 
 ## O que fica para o construtor
