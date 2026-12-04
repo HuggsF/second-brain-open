@@ -298,3 +298,21 @@ def test_falha_ao_montar_o_comando_volta_para_parada(tmp_path, repo, monkeypatch
     monkeypatch.setattr(mod, "comando", quebra)
     list(svc.enviar(sid, "oi"))
     assert ex.chamadas == [] and _linha(tmp_path / "demands.db", sid)["estado"] == "parada"
+
+
+def test_falha_ao_parar_conteiner_na_partida_nao_derruba(tmp_path, repo):
+    svc = _servico(tmp_path, repo, ExecutorFalso())
+    a, b = svc.abrir("huggsos", "main"), svc.abrir("huggsos", "main")
+    _marcar_ativa(tmp_path / "demands.db", a)
+    _marcar_ativa(tmp_path / "demands.db", b)
+
+    class Quebrado(ExecutorFalso):
+        def parar(self, nome):
+            self.parados.append(nome)
+            if len(self.parados) == 1:
+                raise FileNotFoundError("podman")
+
+    ex = Quebrado()
+    _servico(tmp_path, repo, ex)
+    assert [_linha(tmp_path / "demands.db", s)["estado"] for s in (a, b)] == ["parada", "parada"]
+    assert sorted(ex.parados) == sorted(f"huggsos-claude-{s}" for s in (a, b))

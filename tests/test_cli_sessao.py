@@ -196,3 +196,10 @@ def test_lancador_le_a_credencial_do_systemd_e_serve(monkeypatch, tmp_path):
     assert r.exit_code == 0, r.output
     assert servido[0][0] == tmp_path / "l.sock" and servido[0][1].db_path == tmp_path / "s.db"
     assert "valor-falso" not in r.output
+
+
+@pytest.mark.parametrize("dados", [{}, {"volta": None}])
+def test_limite_uso_sem_volta_sai_3(monkeypatch, dados):
+    _falso(monkeypatch, [{"tipo": "limite_uso", "dados": dados, "session_id": "s1", "final": True}, {"fim": True}])
+    r = _rodar("enviar", "s1", "oi")
+    assert r.exit_code == 3 and "Limite de uso atingido" in r.output

@@ -7,6 +7,7 @@ qualquer motivo. O executor (quem roda o argv) é injetado; o token vem de `toke
 from __future__ import annotations
 
 import json
+import logging
 import os
 import uuid
 from dataclasses import replace
@@ -65,16 +66,20 @@ class ServicoSessoes:
         c = banco.conectar(self.db_path)
         try:
             with c:
+                c.execute("BEGIN IMMEDIATE")
                 ids = [i for (i,) in c.execute("SELECT id FROM sessoes_claude WHERE estado = 'ativa'")]
                 for sessao_id in ids:
                     c.execute("UPDATE sessoes_claude SET estado = 'parada', processo = NULL, motivo = ?, atualizada = ?"
-                              " WHERE id = ?", (motivo, _agora(), sessao_id))
+                              " WHERE id = ? AND estado = 'ativa'", (motivo, _agora(), sessao_id))
                     c.execute("INSERT INTO eventos_sessao (sessao, tipo, quando, dados) VALUES (?, 'erro', ?, ?)",
                               (sessao_id, _agora(), json.dumps({"erro": motivo}, ensure_ascii=False)))
         finally:
             c.close()
         for sessao_id in ids:  # o contêiner da mensagem pode ter sobrevivido ao lançador
-            self.executor.parar(nome_conteiner(sessao_id))
+            try:
+                self.executor.parar(nome_conteiner(sessao_id))
+            except Exception as exc:  # podman ausente ou lento não pode impedir a partida; só o tipo vai ao log
+                logging.getLogger(__name__).warning("não parou o contêiner da sessão %s (%s)", sessao_id, type(exc).__name__)
 
     def _montagens(self, sessao_id: str) -> Montagens:
         return Montagens(self.raiz / "worktrees" / sessao_id, self.raiz / "estado" / sessao_id,

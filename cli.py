@@ -1662,7 +1662,7 @@ def _pedir_sessao(pedido, ao_receber=None, avaliar=True):
     Com `avaliar`, o fluxo de uma mensagem decide o código: limite de uso 3 (vence o erro que vem junto), erro da
     sessão ou `fim` com `is_error` 1. Sem ele (eventos gravados) as linhas só passam."""
     caminho = _caminho_lancador()
-    volta, fim, erro = None, None, None
+    volta, fim, erro, limite = None, None, None, False
     if not hasattr(socket, "AF_UNIX"):  # Windows sem socket Unix
         click.echo("Erro: lançador não está rodando", err=True)
         return 1
@@ -1676,7 +1676,7 @@ def _pedir_sessao(pedido, ao_receber=None, avaliar=True):
                 break
             tipo, dados = (resposta.get("tipo") if avaliar else None), resposta.get("dados") or {}
             if tipo == "limite_uso":
-                volta = dados.get("volta")
+                limite, volta = limite or isinstance(resposta.get("dados"), dict), dados.get("volta") or volta  # dados malformado não conta
             elif tipo == "erro":
                 erro = erro or dados.get("erro") or "a sessão falhou"
             elif tipo == "fim":
@@ -1691,8 +1691,8 @@ def _pedir_sessao(pedido, ao_receber=None, avaliar=True):
     except OSError:
         click.echo("Erro: lançador não está rodando", err=True)
         return 1
-    if volta is not None:
-        click.echo(f"Limite de uso atingido; volta em {volta}", err=True)
+    if limite:
+        click.echo("Limite de uso atingido" + (f"; volta em {volta}" if volta is not None else ""), err=True)
         return 3
     if erro is not None:
         click.echo(f"Erro: {erro}", err=True)
