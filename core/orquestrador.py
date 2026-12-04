@@ -115,10 +115,12 @@ def esperando(db_path: Path) -> list[tuple[str, str]]:
 
 
 def _parecer(d: Demand, resposta) -> portoes.Parecer:
+    # com o checkout do repositório, o portão confere cada caminho:linha citado (o mesmo HUGGSOS_REPO do executor)
+    raiz = Path(os.environ["HUGGSOS_REPO"]) if os.environ.get("HUGGSOS_REPO", "").strip() else None
     if d.phase == Phase.SPIKE:
-        parecer = portoes.portao_spike(resposta or {}, d.artefacts or {})
+        parecer = portoes.portao_spike(resposta or {}, d.artefacts or {}, raiz)
     else:
-        parecer = portoes.portao_spec(resposta or {}, d.artefacts or {}, _trilha(d))
+        parecer = portoes.portao_spec(resposta or {}, d.artefacts or {}, _trilha(d), raiz)
     return portoes.com_evidencia(parecer, resposta)
 
 
