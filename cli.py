@@ -1651,9 +1651,14 @@ _ERROS_SESSAO = {
 }
 
 
+def _caminho_lancador() -> Path:
+    # pasta própria (RuntimeDirectory do lançador): /run/huggsos é do painel e só o cerebro atravessa
+    return Path(os.environ.get("HUGGSOS_LANCADOR_SOCK", "/run/huggsos-lancador/lancador.sock"))
+
+
 def _pedir_sessao(pedido, ao_receber=None):
     """Manda o pedido ao lançador e devolve o código de saída; `ao_receber(resposta)` vê cada linha antes do fim."""
-    caminho = Path(os.environ.get("HUGGSOS_LANCADOR_SOCK", "/run/huggsos/lancador.sock"))
+    caminho = _caminho_lancador()
     volta, fim = None, None
     if not hasattr(socket, "AF_UNIX"):  # Windows sem socket Unix
         click.echo("Erro: lançador não está rodando", err=True)
@@ -1725,6 +1730,38 @@ def sessao_eventos(id, desde):
     raise SystemExit(_pedir_sessao(
         {"pedido": "eventos", "sessao": id, "desde": desde},
         lambda r: click.echo(json.dumps(r, ensure_ascii=False))))
+
+
+@sessao_grupo.command("lancador")
+@click.option("--banco", default="/var/lib/huggsos-lancador/sessoes.db", show_default=True, type=click.Path(path_type=Path),
+              help="Banco próprio do lançador; os outros serviços leem pelo pedido `eventos`, não pelo arquivo")
+@click.option("--raiz", default="/var/lib/huggsos-lancador/sessoes", show_default=True, type=click.Path(path_type=Path),
+              help="Raiz das sessões: worktrees/, estado/ e sockets/")
+@click.option("--socket", "caminho_socket", type=click.Path(path_type=Path), default=None,
+              help="Padrão: HUGGSOS_LANCADOR_SOCK ou /run/huggsos-lancador/lancador.sock")
+@click.option("--token", "caminho_token", type=click.Path(path_type=Path), default=None,
+              help="Arquivo do token; padrão: $CREDENTIALS_DIRECTORY/claude-token (LoadCredential do systemd)")
+def sessao_lancador(banco, raiz, caminho_socket, caminho_token):
+    """Roda o lançador (serviço huggsos-lancador): único processo que lê o token e chama o podman."""
+    from core.sessoes_claude import lancador
+    from core.sessoes_claude.servico import SemToken
+    if caminho_token is None:
+        credenciais = os.environ.get("CREDENTIALS_DIRECTORY")
+        if not credenciais:
+            click.echo("Erro: sem token do Claude (nem --token nem CREDENTIALS_DIRECTORY)", err=True)
+            raise SystemExit(1)
+        caminho_token = Path(credenciais) / "claude-token"
+    try:
+        lancador.ler_token(caminho_token)  # só confere na partida; o valor é relido a cada processo
+    except SemToken as exc:
+        click.echo(f"Erro: sem token do Claude em {caminho_token}: {exc}", err=True)
+        raise SystemExit(1)
+    try:
+        servico = lancador.montar_servico(banco, raiz, caminho_token)
+    except RuntimeError as exc:
+        click.echo(f"Erro: {exc}", err=True)
+        raise SystemExit(1)
+    lancador.servir(caminho_socket or _caminho_lancador(), servico)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,23 @@
+# Imagem das sessões do Claude Code (localhost/huggsos-claude:<versão>), construída por scripts/instalar-lancador.sh.
+# Contexto do build: só este arquivo e o requirements.txt do HuggsOS (o repositório entra pela montagem /trabalho).
+# Sem chave nem token aqui: o token entra só em tempo de execução, pela variável que o lançador passa.
+FROM docker.io/library/debian:12.12-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git socat python3 python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --gid 1000 trabalho \
+ && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash trabalho
+
+COPY requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
+
+USER trabalho
+# instalador nativo (sem Node), versão fixada; o binário fica em ~/.local/bin
+RUN curl -fsSL https://claude.ai/install.sh | bash -s 2.1.336
+ENV PATH=/home/trabalho/.local/bin:/opt/venv/bin:$PATH \
+    DISABLE_AUTOUPDATER=1
+RUN claude --version
+WORKDIR /trabalho

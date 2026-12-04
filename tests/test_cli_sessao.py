@@ -124,3 +124,28 @@ def test_evento_malformado_e_ignorado_no_enviar(monkeypatch):
     ])
     r = _rodar("enviar", "s1", "oi")
     assert "ok" in r.output and r.exit_code == 0
+
+
+def test_lancador_sem_token_sai_1(monkeypatch, tmp_path):
+    from core.sessoes_claude import lancador
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
+    servido = []
+    monkeypatch.setattr(lancador, "servir", lambda *a: servido.append(a))
+    r = _rodar("lancador", "--banco", str(tmp_path / "s.db"), "--raiz", str(tmp_path))
+    assert r.exit_code == 1 and "token" in r.output and not servido
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))  # credencial do systemd ausente
+    r = _rodar("lancador", "--banco", str(tmp_path / "s.db"), "--raiz", str(tmp_path))
+    assert r.exit_code == 1 and "claude-token" in r.output and not servido
+
+
+def test_lancador_le_a_credencial_do_systemd_e_serve(monkeypatch, tmp_path):
+    from core.sessoes_claude import lancador
+    (tmp_path / "claude-token").write_text("valor-falso\n", encoding="utf-8")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv("HUGGSOS_REPO", str(tmp_path))
+    servido = []
+    monkeypatch.setattr(lancador, "servir", lambda caminho, servico: servido.append((caminho, servico)))
+    r = _rodar("lancador", "--banco", str(tmp_path / "s.db"), "--raiz", str(tmp_path), "--socket", str(tmp_path / "l.sock"))
+    assert r.exit_code == 0, r.output
+    assert servido[0][0] == tmp_path / "l.sock" and servido[0][1].db_path == tmp_path / "s.db"
+    assert "valor-falso" not in r.output
