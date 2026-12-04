@@ -203,3 +203,44 @@ def test_nota_do_vault_em_pasta_fichas_nao_vira_ficha(tmp_path):
                       retriever=BrainRetriever(store=indice, vault_dir=vault, fichas_dir=fichas, generator=gerador))
     assert "fichas/portal/infiltrada.md" not in [f["file_path"] for f in r["fontes"]]
     assert not any("MARCAVAULT" in u for u in gerador.chamadas)
+
+
+def _base_lotada(tmp_path, n=40):
+    """Muitas notas do vault que casam forte com a pergunta e uma só ficha visível que casa fraco."""
+    vault, fichas = tmp_path / "vault", tmp_path / "fichas"
+    (vault / "systems").mkdir(parents=True)
+    for i in range(n):
+        (vault / "systems" / f"nota{i:02d}.md").write_text(
+            f"# Pedidos fila despacho {i}\n\n## Pedidos fila despacho\n\nPedidos fila despacho pedidos fila despacho "
+            f"Zorblax.\n", encoding="utf-8")
+    for rel, texto in FICHAS.items():
+        (fichas / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fichas / rel).write_text(texto, encoding="utf-8")
+    indice = IndiceTexto(tmp_path / "i.db")
+    SyncEngine(lock_path=tmp_path / "sync.lock", store=indice, vault_dir=vault, fichas_dir=fichas).sync_vault(
+        verbose=False)
+    return vault, fichas, indice
+
+
+def _responder_colaboradora(tmp_path, pergunta, n=40):
+    from core.conversa import responder
+    vault, fichas, indice = _base_lotada(tmp_path, n)
+    with mock.patch.object(settings, "space_id", "principal"), \
+            mock.patch.object(settings, "retrieval_min_score", 0.0), \
+            mock.patch.object(settings, "retrieval_max_drop", 1.0), \
+            mock.patch.object(settings, "retrieval_max_per_doc", 1):
+        return responder(pergunta, None, COLABORADORA, pastas=["fichas/portal"],
+                         retriever=BrainRetriever(store=indice, vault_dir=vault, fichas_dir=fichas, generator=Gerador()))
+
+
+def test_chat_colaboradora_acha_a_ficha_numa_base_lotada(tmp_path):
+    r = _responder_colaboradora(tmp_path, "pedidos fila despacho")
+    assert [f["file_path"] for f in r["fontes"]] == ["fichas/portal/ficha.md"]
+
+
+def test_chat_colaboradora_nao_sabe_se_termo_existe_em_nota_alheia(tmp_path):
+    """`Zorblax` só existe em notas que ela não lê: a resposta é a mesma de um termo que não existe em lugar nenhum."""
+    existe = _responder_colaboradora(tmp_path / "a", "pedidos fila despacho do Zorblax", n=2)
+    inexistente = _responder_colaboradora(tmp_path / "b", "pedidos fila despacho do Quuxar", n=2)
+    assert existe["status"] == inexistente["status"] == "sem_fontes"
+    assert existe["fontes"] == inexistente["fontes"] == []

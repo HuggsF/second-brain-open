@@ -1,13 +1,14 @@
 """Recuperação no índice de texto e resposta gerada pela cadeia de provedores do perfil."""
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from config import settings
 from core.citations import build_citations, gaps_for, select_hits
 from core.cost import CostRecord
 from core.indice_texto import IndiceTexto
 from core.local_tasks.answer import AnswerResult, default_budget_tracker, generate_answer
+from core.vault_docs import PREFIXO_FICHAS, fichas_fora
 from core.vault_vocab import unknown_entities, vault_vocabulary
 
 NO_EVIDENCE_ANSWER = "Nenhum documento relevante encontrado na sua base de conhecimento para essa pergunta."
@@ -50,6 +51,18 @@ class BrainRetriever:
         # generator(sistema, usuario) -> AnswerResult; padrão: cadeia de provedores do perfil ativo.
         self.generator = generator if generator is not None else _profile_generator
 
+    def _vocabulario(self, prefixos: Optional[Tuple[str, ...]]) -> frozenset:
+        """Termos do vault e das fichas; com `prefixos`, só das pastas visíveis (o gate não revela o resto)."""
+        if prefixos is None:
+            vocabulario = vault_vocabulary(self.vault_dir)
+            if self.fichas_dir is not None:
+                vocabulario = vocabulario | vault_vocabulary(self.fichas_dir)
+            return vocabulario
+        fora = fichas_fora(self.vault_dir, self.fichas_dir)
+        raizes = [fora / p[len(PREFIXO_FICHAS):] if fora is not None and p.startswith(PREFIXO_FICHAS)
+                  else self.vault_dir / p for p in prefixos]
+        return frozenset().union(*(vault_vocabulary(r) for r in raizes))
+
     def query(
         self,
         user_question: str,
@@ -59,17 +72,16 @@ class BrainRetriever:
         include_content: bool = False,
         apply_floor: bool = True,
         entity_gate: bool = True,
-        aceita: Optional[Callable[[str], bool]] = None,
+        prefixos: Optional[Tuple[str, ...]] = None,
     ) -> Dict[str, Any]:
         """Recupera os blocos relevantes do espaco atual, com piso, diversidade e citacoes.
 
         `apply_floor=False` devolve os `limit` primeiros hits sem piso (so para a avaliacao), ja com o
         limite de trechos por documento da busca, e tambem desliga o gate de entidade. Com `entity_gate`, nome proprio da pergunta ausente do vault zera
-        a selecao e vira aviso em `gaps`.
+        a selecao e vira aviso em `gaps`. Com `prefixos` (caminhos do indice terminados em `/`), so entram
+        trechos dessas pastas, e o vocabulario do gate tambem sai so delas.
         """
-        vocabulario = vault_vocabulary(self.vault_dir)
-        if self.fichas_dir is not None:
-            vocabulario = vocabulario | vault_vocabulary(self.fichas_dir)
+        vocabulario = self._vocabulario(prefixos)
         unknown = (unknown_entities(user_question, vocabulario)
                    if apply_floor and entity_gate else [])
         raw_hits = self.store.buscar(
@@ -79,9 +91,8 @@ class BrainRetriever:
             bounded_context=bounded_context,
             space_id=settings.space_id,
             per_doc=settings.retrieval_max_per_doc,
+            prefixos=prefixos,  # filtra na consulta: o que não passa nem disputa o corte nem chega ao modelo
         )
-        if aceita is not None:  # filtra antes do piso e do contexto: o que não passa nunca chega ao modelo
-            raw_hits = [h for h in raw_hits if aceita(h["payload"].get("file_path") or "")]
         top_score = raw_hits[0]["score"] if raw_hits else None
         space_has_points = bool(raw_hits) or bool(
             self.store.total_trechos(settings.space_id)
@@ -136,9 +147,9 @@ class BrainRetriever:
         }
 
     def answer(self, user_question: str, limit: int = 4, category: Optional[str] = None,
-               aceita: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
+               prefixos: Optional[Tuple[str, ...]] = None) -> Dict[str, Any]:
         """Responde com base no que a busca achou. `status`: ok, sem_fontes ou sem_gerador."""
-        achado = self.query(user_question, limit=limit, category=category, aceita=aceita)
+        achado = self.query(user_question, limit=limit, category=category, prefixos=prefixos)
         base = {"sources": achado["sources"], "citations": achado["citations"], "gaps": achado["gaps"],
                 "provider": None, "model": None, "cost_usd": 0.0, "motivo": None}
         if not achado["sources"]:
