@@ -56,7 +56,7 @@ _MAX_DEPTH = 4
 
 # Values that must never reach a log or the evidence store, whatever the argument is called.
 SENSITIVE_VALUES = (
-    ("token", re.compile(r"ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|-----BEGIN[\s\S]*?(?:-----END[^\n]*|\Z)")),
+    ("token", re.compile(r"ghp_[A-Za-z0-9]{10,}|sk-ant-[A-Za-z0-9_\-]+|github_pat_[A-Za-z0-9_]{10,}|-----BEGIN[\s\S]*?(?:-----END[^\n]*|\Z)")),
     ("cpf", re.compile(r"(?<!\d)\d{3}\.\d{3}\.\d{3}-\d{2}(?!\d)|(?<!\d)\d{11}(?!\d)")),
     ("nf-key", re.compile(r"(?<!\d)\d{44}(?!\d)")),
 )

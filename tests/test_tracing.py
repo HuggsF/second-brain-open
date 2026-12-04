@@ -136,6 +136,8 @@ class TestRedact(unittest.TestCase):
         self.assertEqual(tracing.find_sensitive("123 456 789 09"), "cpf")
         self.assertEqual(tracing.find_sensitive(" ".join(["3333"] * 11)), "nf-key")
         self.assertEqual(tracing.find_sensitive("ghp_" + "a1B2c3D4e5F6g7H8i9J0"), "token")
+        self.assertEqual(tracing.find_sensitive("KEY=sk-ant-api03-abc_DEF-123"), "token")
+        self.assertNotIn("sk-ant", tracing.mask_sensitive("KEY=sk-ant-api03-abc_DEF-123"))
         self.assertIsNone(tracing.find_sensitive("vault/x.md:47"))
 
     def test_redact_drops_task_id(self):
