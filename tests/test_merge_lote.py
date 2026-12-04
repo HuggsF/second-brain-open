@@ -231,3 +231,17 @@ def test_despachante_aplica_o_lote_aprovado(db, repo, monkeypatch):
             mock.patch("core.despachante.processar", return_value=0):
         r = _cli(db, "despachante", "--uma-vez")
     assert r.exit_code == 0 and "lote DEM-001: mergeado" in r.output, r.output
+
+
+def test_sem_precondicao_adia_sem_perder_a_aprovacao(db, repo):
+    _item(db, repo, "DEM-001")
+    _responder(db, merge_lote.pedir(db, AGORA)["DEM-001"])
+    _commit(repo, "local.txt", "x\n", "commit local sem push")
+    assert _aplicar(db, repo) == {"DEM-001": "adiado"}
+    estado, resultado = _estado(db, "DEM-001")
+    assert estado == "pronto" and "origin não tem" in resultado
+    assert merge_lote.pendentes(db) is True
+    assert merge_lote.pendentes(db, AGORA + timedelta(minutes=1)) is False  # o despachante espera antes de tentar
+    assert merge_lote.pendentes(db, AGORA + timedelta(minutes=11)) is True
+    git(repo, "push", "-q", "origin", "main")  # o mantenedor resolve; a mesma aprovação vale
+    assert _aplicar(db, repo) == {"DEM-001": "mergeado"}

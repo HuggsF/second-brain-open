@@ -60,6 +60,10 @@ def precisa_de_voce(db_path: Path, svc) -> list[str]:
     linhas += [f"{d.id}: espera executor" for d in svc.list_demands(Phase.DEV, limit=1000)]
     linhas += [f"{d.id}: espera juiz" for d in svc.list_demands(Phase.REVIEW, limit=1000)]
     linhas += [f"{d}: {motivo}" for d, motivo in orquestrador.esperando(db_path)]
+    for d, estado, resultado in _ler(db_path, "SELECT demanda, estado, resultado FROM lote"
+                                              " WHERE estado IN ('falhou', 'conflito') ORDER BY quando, demanda"):
+        ultima = next((l.strip() for l in reversed(resultado.splitlines()) if l.strip()), "sem resultado")
+        linhas.append(f"{d}: lote {estado}: {ultima[:120]}")
     return linhas
 
 

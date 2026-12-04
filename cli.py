@@ -1156,7 +1156,7 @@ def despachante_cmd(uma_vez, intervalo):
                                       relatar=lambda m: click.echo(f"despachante: {m}", err=True))
             if n:
                 click.echo(f"despachante: {n} evento(s) tratado(s)")
-            if merge_lote.ligado() and merge_lote.pendentes(settings.demands_db):
+            if merge_lote.ligado() and merge_lote.pendentes(settings.demands_db, datetime.now(timezone.utc)):
                 for dem, estado in _aplicar_lote(lambda m: click.echo(f"despachante: {m}", err=True)).items():
                     click.echo(f"despachante: lote {dem}: {estado}")
         except Exception as exc:  # um ciclo ruim não derruba o serviço; o systemd guarda o log

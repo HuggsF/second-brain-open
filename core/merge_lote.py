@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Mapping
 
@@ -21,6 +21,7 @@ from core.nucleo import banco, outbox
 
 EFEITO, EFEITO_TUDO = "lote", "lote_tudo"
 MAX_RESULTADO = 2000
+ESPERA_ADIADO = timedelta(minutes=10)
 _ID = re.compile(r"\bDEM-\d+\b")
 
 
@@ -123,7 +124,6 @@ def aplicar_aprovado(db_path: Path, demanda_id: str, agora: datetime, *, repo: P
         log.append(f"$ {' '.join(cmd[:4])}\n{saida.strip()}")
         return rc == 0
 
-    estado = "falhou"
     pronta = (passo(["git", "fetch", "origin"]) and passo(["git", "checkout", principal])
               and passo(["git", "merge", "--ff-only", f"origin/{principal}"]))
     # um merge que falhou na suíte antes fica só local: o próximo item não pode empurrá-lo junto
@@ -131,14 +131,17 @@ def aplicar_aprovado(db_path: Path, demanda_id: str, agora: datetime, *, repo: P
                         repo, TIMEOUT_GIT)[1].strip() != "0":
         log.append(f"{principal} local tem commits que o origin não tem: nada é aplicado por cima")
         pronta = False
-    if pronta:
-        if not passo(["git", "merge", "--no-ff", "--no-edit", item]):
-            if passo(["git", "merge", "--abort"]):
-                estado = "conflito"
-        elif passo(list(comando_testes), TIMEOUT_TESTES) and passo(["git", "push", "origin", principal]):
-            estado = "mergeado"
-            if deploy:
-                estado = "publicado" if passo(list(deploy), TIMEOUT_TESTES) else "falhou"
+    if not pronta:  # o problema é da principal, não do item: ele segue pronto e a aprovação continua valendo
+        _gravar(db_path, demanda_id, "pronto", "adiado: " + "\n".join(log), agora)
+        return "adiado"
+    estado = "falhou"
+    if not passo(["git", "merge", "--no-ff", "--no-edit", item]):
+        if passo(["git", "merge", "--abort"]):
+            estado = "conflito"
+    elif passo(list(comando_testes), TIMEOUT_TESTES) and passo(["git", "push", "origin", principal]):
+        estado = "mergeado"
+        if deploy:
+            estado = "publicado" if passo(list(deploy), TIMEOUT_TESTES) else "falhou"
     _gravar(db_path, demanda_id, estado, "\n".join(log), agora)
     return estado
 
@@ -181,9 +184,16 @@ def aplicar_aprovadas(db_path: Path, agora: datetime, *, repo: Path, principal: 
     return feitos
 
 
-def pendentes(db_path: Path) -> bool:
-    """Há resposta esperando aplicação? (o despachante consulta a cada ciclo antes de chamar o `lote aplicar`)"""
+def pendentes(db_path: Path, agora: datetime | None = None) -> bool:
+    """Há resposta esperando aplicação? (o despachante consulta a cada ciclo antes de chamar o `lote aplicar`)
+
+    Com *agora*, o item adiado há menos de ESPERA_ADIADO fica de fora: o despachante não faz fetch a cada ciclo.
+    """
     prontos_agora = set(dict(prontos(db_path)))
+    if agora is not None:
+        prontos_agora -= {d for d, q in _ler(db_path, "SELECT demanda, quando FROM lote WHERE estado = 'pronto'"
+                                                      " AND resultado LIKE 'adiado:%'")
+                          if agora - datetime.fromisoformat(q) < ESPERA_ADIADO}
     for alvo, efeito, descricao, resposta in _ler(
             db_path, "SELECT demanda, efeito, descricao, resposta FROM aprovacoes WHERE efeito IN (?, ?)"
                      " AND resposta IS NOT NULL", (EFEITO, EFEITO_TUDO)):
