@@ -3,7 +3,7 @@
 export const COLUNAS = ["intake", "spike", "spec", "dev", "review", "done"];
 export const FORA_DO_FLUXO = ["blocked", "cancelled"];
 
-export const NOMES_FASE = {
+export const NOMES_FASE: Record<string, string> = {
   intake: "Entrada",
   spike: "Spike",
   spec: "Spec",
@@ -14,7 +14,7 @@ export const NOMES_FASE = {
   cancelled: "Cancelada",
 };
 
-export const NOMES_SITUACAO = {
+export const NOMES_SITUACAO: Record<string, string> = {
   verde: "Verde",
   ambar: "Âmbar",
   vermelho: "Vermelho",
@@ -22,13 +22,13 @@ export const NOMES_SITUACAO = {
 };
 
 // Separa o retorno de /api/demandas nas colunas do fluxo e na faixa à parte, sempre na mesma ordem.
-export function montarQuadro(fases = {}) {
-  const coluna = (fase) => ({ fase, nome: NOMES_FASE[fase], cartoes: fases[fase] || [] });
+export function montarQuadro(fases: Record<string, any[]> = {}) {
+  const coluna = (fase: string) => ({ fase, nome: NOMES_FASE[fase], cartoes: fases[fase] || [] });
   return { colunas: COLUNAS.map(coluna), faixa: FORA_DO_FLUXO.map(coluna) };
 }
 
 // Segmentos da barra de uma ficha: só fases com demanda, com a fração do total.
-export function barraDeFases(contagens = {}) {
+export function barraDeFases(contagens: Record<string, number> = {}) {
   const ordem = [...COLUNAS, ...FORA_DO_FLUXO];
   const total = ordem.reduce((s, f) => s + (contagens[f] || 0), 0);
   if (!total) return { total: 0, segmentos: [] };
@@ -40,7 +40,7 @@ export function barraDeFases(contagens = {}) {
   };
 }
 
-export const TRILHAS = {
+export const TRILHAS: Record<string, { nome: string; explica: string }> = {
   operacional: { nome: "Operacional", explica: "rotina de manutenção; só pede uma evidência de que funcionou no fim" },
   correcao_direta: { nome: "Correção direta", explica: "conserto de bug; pede um teste que mostra o bug antes de mexer" },
   leve: { nome: "Leve", explica: "mudança pequena; pede a lista do que significa pronto" },
@@ -48,25 +48,25 @@ export const TRILHAS = {
 };
 
 // O que mostrar em cada passagem do caminho: itens com feito/falta, ou uma frase quando não há itens.
-export function itensDoPasso(passo) {
+export function itensDoPasso(passo: { exige: string[] | null; falta: string[]; estado: string }) {
   if (passo.exige === null) return { frase: "definido na triagem", itens: [] };
-  if (passo.estado === "passou") return { frase: passo.exige.length ? "" : "nada a cumprir", itens: passo.exige.map((t) => ({ texto: t, feito: true })) };
+  if (passo.estado === "passou") return { frase: passo.exige.length ? "" : "nada a cumprir", itens: passo.exige.map((t: string) => ({ texto: t, feito: true })) };
   if (!passo.exige.length && !passo.falta.length) return { frase: "nada a cumprir", itens: [] };
   const falta = new Set(passo.falta);
-  const itens = passo.exige.map((t) => ({ texto: t, feito: !falta.has(t) }));
+  const itens = passo.exige.map((t: string) => ({ texto: t, feito: !falta.has(t) }));
   // o portão pode faltar coisas além do exigido (página em proposta, por exemplo)
   for (const t of passo.falta) if (!passo.exige.includes(t)) itens.push({ texto: t, feito: false });
   return { frase: "", itens };
 }
 
-export function rotuloDias(dias) {
+export function rotuloDias(dias: unknown) {
   const n = Math.floor(Number(dias) || 0);
   if (n < 1) return "hoje";
   return n === 1 ? "há 1 dia" : `há ${n} dias`;
 }
 
 // Texto da recusa da API na voz da interface: o que aconteceu e o que falta.
-export function textoDaRecusa(erro, destino) {
+export function textoDaRecusa(erro: { dados?: Record<string, any>; message?: string } | undefined, destino: string) {
   const dados = erro?.dados || {};
   const faltando = Array.isArray(dados.faltando) ? dados.faltando : [];
   if (faltando.length) {
@@ -76,7 +76,7 @@ export function textoDaRecusa(erro, destino) {
 }
 
 // Página aberta pelo link do Telegram: /confirmar/<código>, no mesmo formato que o servidor emite.
-export function codigoDaUrl(caminho) {
+export function codigoDaUrl(caminho: string | null | undefined) {
   const achado = /^\/confirmar\/([A-Za-z0-9_-]{20,64})\/?$/.exec(caminho || "");
   return achado ? achado[1] : null;
 }

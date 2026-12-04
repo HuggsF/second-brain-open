@@ -16,3 +16,18 @@
   --spacing-trilho: 15rem;
   --spacing-trilho-fechado: 4.25rem;
 }
+
+/* Peças compartilhadas das telas. Nada abaixo de 11 px. */
+@layer components {
+  .aviso { @apply rounded-lg border border-alerta bg-folha px-4 py-3 text-sm text-alerta; }
+  .carregando { @apply text-sm text-grafite; }
+  .meta { @apply text-xs text-grafite; }
+  .cartao { @apply rounded-xl border border-linha bg-folha p-4; }
+  .btn { @apply min-h-10 rounded-lg border border-linha bg-folha px-4 text-sm font-semibold text-tinta transition-colors hover:bg-papel disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-aprovar { @apply min-h-10 rounded-lg bg-carimbo px-4 text-sm font-semibold text-folha transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-recusar { @apply min-h-10 rounded-lg border border-alerta bg-folha px-4 text-sm font-semibold text-alerta transition-colors hover:bg-papel disabled:cursor-not-allowed disabled:opacity-50; }
+  .item { @apply block w-full rounded-lg border border-transparent px-3 py-2 text-left hover:bg-papel; }
+  .item-ativo { @apply border-carimbo bg-carimbo-claro; }
+  .campo { @apply block w-full rounded-lg border border-linha bg-folha px-3 py-2 text-sm text-tinta; }
+  .texto-nota { @apply max-w-3xl text-[15px] leading-relaxed [&_h1]:mt-4 [&_h1]:font-titulo [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mt-4 [&_h2]:font-titulo [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:font-bold [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_blockquote]:border-l-4 [&_blockquote]:border-linha [&_blockquote]:pl-3 [&_blockquote]:text-grafite [&_a]:text-carimbo [&_a]:underline [&_code]:rounded [&_code]:bg-papel [&_code]:px-1 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-papel [&_pre]:p-3 [&_table]:my-2 [&_td]:border [&_td]:border-linha [&_td]:px-2 [&_th]:border [&_th]:border-linha [&_th]:px-2; }
+}
