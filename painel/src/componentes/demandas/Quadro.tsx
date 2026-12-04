@@ -21,6 +21,20 @@ const FASE: Record<string, { feixe: string; selo: string; Icone: LucideIcon }> =
   cancelled: { feixe: "from-zinc-500/50 via-zinc-400/20", selo: "border-zinc-500/20 bg-zinc-500/10 text-zinc-300", Icone: Ban },
 };
 
+// Quem está com a demanda: agente trabalhando (verde), você (azul), ninguém (âmbar: parada).
+const PONTO_QUEM: Record<string, string> = { você: "bg-carimbo", ninguém: "ponto-atencao" };
+
+function Atuacao({ a }: { a?: { quem: string; faz: string; desde: string } | null }) {
+  if (!a) return null;
+  const desde = a.desde ? ` desde ${new Date(a.desde).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
+  return (
+    <span className="meta mt-1.5 flex items-center gap-1.5">
+      <span className={`ponto ${PONTO_QUEM[a.quem] || "ponto-ok"}`} aria-hidden="true" />
+      <span><strong className="font-semibold text-tinta/90">{a.quem === "ninguém" ? "Sem dono" : a.quem === "você" ? "Com você" : a.quem}</strong> · {a.faz}{desde}</span>
+    </span>
+  );
+}
+
 function Cartao({ cartao, aberto, movido, aoAbrir, comProjeto }: { cartao: any; aberto: boolean; movido: boolean; aoAbrir: (id: string) => void; comProjeto: boolean }) {
   const inclina = useInclinacao<HTMLButtonElement>(4);
   return (
@@ -47,6 +61,7 @@ function Cartao({ cartao, aberto, movido, aoAbrir, comProjeto }: { cartao: any; 
             {rotuloDias(cartao.dias)}
           </span>
         </span>
+        <Atuacao a={cartao.atuacao} />
         {cartao.aguardando && <span className="meta mt-1.5 block">aguardando: {cartao.aguardando}</span>}
       </button>
     </li>

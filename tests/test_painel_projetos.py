@@ -124,6 +124,37 @@ class PainelProjetosTests(unittest.TestCase):
         self.assertEqual(cartao["selo"], "green")
         self.assertFalse(cartao["bloqueada"])
 
+    def test_atuacao_diz_quem_esta_com_a_demanda(self):
+        from backend.painel_api import atuacao
+        self.assertEqual(atuacao("intake", None, None)["quem"], "você")
+        self.assertEqual(atuacao("spike", None, None), {"quem": "Esteira", "faz": "na fila", "desde": ""})
+        self.assertEqual(atuacao("spike", None, ("dono desligado", "t1")),
+                         {"quem": "ninguém", "faz": "dono desligado", "desde": "t1"})
+        self.assertEqual(atuacao("spec", ("fase", "em_execucao", "t2"), ("dono desligado", "t1")),
+                         {"quem": "Esteira", "faz": "trabalhando", "desde": "t2"})
+        self.assertEqual(atuacao("spike", ("fase", "aguardando_aprovacao", "t3"), None)["faz"],
+                         "esperando sua aprovação")
+        self.assertEqual(atuacao("dev", None, None), {"quem": "ninguém", "faz": "espera executor", "desde": ""})
+        self.assertEqual(atuacao("review", None, None)["quem"], "você")
+        self.assertIsNone(atuacao("done", None, None))
+
+    def test_cartao_traz_a_espera_do_orquestrador(self):
+        from core.nucleo import banco
+        self._triar(self.d1.id)
+        self.client.post(f"/api/demandas/{self.d1.id}/fase", json={"fase": "spike", "motivo": "começar"})
+        banco.preparar(self.banco)
+        c = banco.conectar(self.banco)
+        with c:
+            c.execute("INSERT INTO orquestrador_espera (demanda, motivo, quando) VALUES (?, ?, ?)",
+                      (self.d1.id, "sem orçamento", "2026-12-04T10:00:00+00:00"))
+        c.close()
+        fases = self.client.get("/api/demandas").json()["fases"]
+        (cartao,) = [x for x in fases["spike"] if x["id"] == self.d1.id]
+        self.assertEqual(cartao["atuacao"], {"quem": "ninguém", "faz": "sem orçamento",
+                                             "desde": "2026-12-04T10:00:00+00:00"})
+        (outro,) = [x for x in fases["intake"] if x["id"] == self.d2.id]
+        self.assertEqual(outro["atuacao"]["quem"], "você")
+
     def test_filtro_por_projeto_e_fase(self):
         dados = self.client.get("/api/demandas", params={"projeto": "portal"}).json()
         self.assertEqual([d["id"] for d in dados["fases"]["intake"]], [self.d1.id])

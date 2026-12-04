@@ -251,10 +251,49 @@ def _projeto_da_demanda(d: Demand) -> Optional[str]:
     return projeto if isinstance(projeto, str) and projeto else None
 
 
-def _cartao(d: Demand, metas: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+_COM_VOCE = {"intake": "triar", "review": "revisar", "blocked": "desbloquear"}
+
+
+def atuacao(fase: str, aberta: Optional[tuple], espera: Optional[tuple]) -> Optional[Dict[str, str]]:
+    """Quem está com a demanda e o que faz. `aberta` = (tipo, estado, atualizada) da execução aberta;
+    `espera` = (motivo, quando) do orquestrador. Feita ou cancelada: None."""
+    if fase in _COM_VOCE:
+        return {"quem": "você", "faz": _COM_VOCE[fase], "desde": ""}
+    if fase not in ("spike", "spec", "dev"):
+        return None
+    if aberta:
+        tipo, estado, desde = aberta
+        faz = "esperando sua aprovação" if estado == "aguardando_aprovacao" else "trabalhando"
+        return {"quem": "Esteira" if tipo == "fase" else "executor", "faz": faz, "desde": desde}
+    if fase == "dev":
+        return {"quem": "ninguém", "faz": "espera executor", "desde": ""}
+    if espera:
+        return {"quem": "ninguém", "faz": espera[0], "desde": espera[1]}
+    return {"quem": "Esteira", "faz": "na fila", "desde": ""}
+
+
+def _atuacoes() -> tuple[dict, dict]:
+    """(demanda -> execução aberta mais recente, demanda -> espera) numa leitura só."""
+    from core.nucleo import banco
+    db = settings.demands_db
+    banco.preparar(db)
+    c = banco.conectar(db)
+    try:
+        abertas = {d: (t, e, a) for d, t, e, a in c.execute(
+            "SELECT demanda, tipo, estado, atualizada FROM execucoes WHERE demanda != '' AND estado IN (?, ?, ?)"
+            " ORDER BY id", (*ESTADOS_ATIVOS, Estado.AGUARDANDO_APROVACAO.value))}
+        espera = {d: (m, q) for d, m, q in c.execute("SELECT demanda, motivo, quando FROM orquestrador_espera")}
+    finally:
+        c.close()
+    return abertas, espera
+
+
+def _cartao(d: Demand, metas: Optional[Dict[str, Any]] = None, atuacoes: Optional[tuple] = None) -> Dict[str, Any]:
     """`metas` (id -> meta, de uma leitura só) evita uma conexão por cartão nas listas."""
     bloqueada = d.phase == Phase.BLOCKED
-    return {"id": d.id, "titulo": d.title, "fase": d.phase.value, "dias": d.days_in_current_phase,
+    abertas, espera = atuacoes if atuacoes is not None else _atuacoes()
+    return {"atuacao": atuacao(d.phase.value, abertas.get(d.id), espera.get(d.id)),
+            "id": d.id, "titulo": d.title, "fase": d.phase.value, "dias": d.days_in_current_phase,
             "selo": d.phase_age_badge, "bloqueada": bloqueada,
             "aguardando": (d.blocked_metadata or {}).get("waiting_on", "") if bloqueada else "",
             "projeto": _projeto_da_demanda(d), "prioridade": d.priority,
@@ -420,6 +459,7 @@ async def demandas(request: Request) -> JSONResponse:
     fichas_vistas: Dict[Optional[str], bool] = {}
     todas = _todas_demandas()
     metas = metadados.ler_varios(settings.demands_db, "demanda", [d.id for d in todas])
+    atuacoes = _atuacoes()
     for d in todas:
         if (filtro and _projeto_da_demanda(d) != filtro) or (fase and d.phase.value != fase):
             continue
@@ -428,7 +468,7 @@ async def demandas(request: Request) -> JSONResponse:
             fichas_vistas[projeto] = acesso.ve_demanda(request.state.identidade, projeto, _ficha_dados(projeto))
         if not fichas_vistas[projeto]:
             continue
-        fases[d.phase.value].append(_cartao(d, metas))
+        fases[d.phase.value].append(_cartao(d, metas, atuacoes))
     return JSONResponse({"fases": fases})
 
 
