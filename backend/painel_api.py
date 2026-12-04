@@ -685,6 +685,41 @@ async def execucoes(request: Request) -> JSONResponse:
     return JSONResponse({"execucoes": [_execucao_json(*item, metas) for item in lista]})
 
 
+def _orcamento():
+    """O acompanhante de gasto do perfil ativo (mesmo banco do CLI); None sem bloco `budget`."""
+    from core.budget import BudgetTracker
+    from core.local_tasks.profile import load_profile
+    cfg = load_profile().budget
+    return BudgetTracker(settings.base_dir / ".runtime" / "budget.db", cfg) if cfg else None
+
+
+def _num(v: float) -> float:
+    return round(float(v), 6)
+
+
+@so_mantenedor
+async def custo(request: Request) -> JSONResponse:
+    from core.agente.servico import gasto_agrupado
+    t = _orcamento()
+    if t is None:
+        return JSONResponse({"erro": "perfil sem orçamento"}, status_code=404)
+    try:
+        st, cfg, agora = t.status(), t.config, _agora()
+        hoje = agora.strftime("%Y-%m-%dT00:00:00")
+        return JSONResponse({
+            "estado": st.state,
+            "dia": {"gasto": _num(st.daily_spent), "limite": st.daily_limit, "restante": _num(st.daily_remaining)},
+            "mes": {"gasto": _num(st.monthly_spent), "limite": st.monthly_limit, "restante": _num(st.monthly_remaining)},
+            "por_demanda": [{"demanda": d, "gasto": _num(g), "teto": cfg.por_demanda_usd}
+                            for d, g in gasto_agrupado(settings.demands_db, "demanda").items()],
+            "por_agente": [{"agente": a, "gasto": _num(g), "teto": cfg.por_agente_dia_usd}
+                           for a, g in gasto_agrupado(settings.demands_db, "tipo", hoje).items()],
+            "historico": [{"dia": h["date"], "gasto": _num(h["actual_usd"])} for h in t.history(30)],
+        })
+    finally:
+        t.close()
+
+
 @so_mantenedor
 async def responder_execucao(request: Request) -> JSONResponse:
     corpo = await _json(request)
@@ -986,6 +1021,7 @@ def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
         Route("/api/chamados/{id}/ingerir", ingerir_chamado, methods=["POST"]),
         Route("/api/fornecedores", listar_fornecedores),
         Route("/api/execucoes", execucoes),
+        Route("/api/custo", custo),
         Route("/api/execucoes/{id}/responder", responder_execucao, methods=["POST"]),
         Route("/api/confirmacoes/{codigo}", confirmacao),
         Route("/api/confirmacoes/{codigo}", responder_confirmacao, methods=["POST"]),

@@ -86,6 +86,7 @@ def load_profile(name: str | None = None, root: Path | None = None) -> Profile:
             critical_pct=float(budget_raw.get("critical_pct", 0.95)),
             por_demanda_usd=float(budget_raw.get("por_demanda_usd", 0.50)),
             por_agente_dia_usd=float(budget_raw.get("por_agente_dia_usd", 0.25)),
+            colaboradora_dia_usd=float(budget_raw.get("colaboradora_dia_usd", 0.0)),
         )
         # Com orcamento, provedor pago sem preco faria o gasto contar US$ 0.
         for i, spec in enumerate(providers):
