@@ -8,9 +8,6 @@ export interface Enriquecimento {
   rotulos?: string[];
 }
 
-export interface Demanda { id: string; titulo: string; fase: string; projeto: string; status: string; meta?: Enriquecimento }
-export interface Nota { caminho: string; titulo: string; corpo: string; meta?: Enriquecimento }
-export interface Execucao { id: string; demanda: string; etapa: string; estado: string; meta?: Enriquecimento }
 export type EstadoChamado = "aberto" | "em_andamento" | "resolvido" | "fechado";
 export interface Chamado {
   id: string; fornecedor: string; titulo: string; estado: EstadoChamado; projeto: string; demanda: string;
