@@ -1,7 +1,8 @@
 """Digest diário (08:00 de Brasília): o que andou, o que espera o mantenedor, o lote para aprovar e as medidas.
 
 Só dados do banco, sem modelo. Sai pela outbox com chave por dia, como o briefing: o timer disparar duas vezes não
-gera segunda mensagem. O lote fica vazio até o merge existir (Fase 7), mas a montagem do item e os botões estão prontos.
+gera segunda mensagem. O lote são os itens `pronto` do executor de código; cada um é pedido como uma confirmação
+(`merge_lote.pedir`, que o despachante manda com botão de link), e o texto cita o número de cada pedido.
 """
 from __future__ import annotations
 
@@ -10,9 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from core import evidencias, executor_codigo, orquestrador, politica
+from core import evidencias, executor_codigo, merge_lote, orquestrador, politica
 from core.briefing import BRASILIA, EFEITO_TEXTO
-from core.confirmacoes import Confirmacoes
 from core.demand_lifecycle import Phase
 from core.nucleo import banco, outbox
 
@@ -63,28 +63,32 @@ def precisa_de_voce(db_path: Path, svc) -> list[str]:
     return linhas
 
 
-def linhas_do_lote(itens: list[ItemLote]) -> list[str]:
+def linhas_do_lote(itens: list[ItemLote], pedidos: dict[str, int] | None = None) -> list[str]:
+    pedidos = pedidos or {}
     linhas = []
     for i in itens:
         mais, menos = sum(a[1] for a in i.arquivos), sum(a[2] for a in i.arquivos)
+        pedido = f"; aprovar: pedido {pedidos[i.demanda]}" if i.demanda in pedidos else ""
         linhas.append(f"{i.demanda}: {i.titulo} ({len(i.arquivos)} arquivos, +{mais} -{menos});"
-                      f" antes: {i.antes[:60]}; depois: {i.depois[:60]}; medido: {i.medido[:80]}")
+                      f" antes: {i.antes[:60]}; depois: {i.depois[:60]}; medido: {i.medido[:80]}{pedido}")
+    if "tudo" in pedidos:
+        linhas.append(f"aprovar tudo: pedido {pedidos['tudo']}")
     return linhas
 
 
-def botoes_do_lote(c, itens: list[ItemLote], agora: datetime) -> list[tuple[str, int]]:
-    """Na transação de quem chama: um pedido de ok por item, e "aprovar tudo" só com todos os itens verdes."""
-    botoes = [(f"aprovar {i.demanda}", Confirmacoes.pedir_acao(c, f"Merge e deploy de {i.demanda}: {i.titulo}", agora,
-                                                                 demanda=i.demanda)) for i in itens]
-    if itens and all(i.verde for i in itens):
-        descricao = "Merge e deploy de " + ", ".join(i.demanda for i in itens)
-        botoes.append(("aprovar tudo", Confirmacoes.pedir_acao(c, descricao, agora)))
-    return botoes
-
-
 def itens_do_lote(db_path: Path) -> list[ItemLote]:
-    # shortcut: sem executor nem merge até a Fase 7, o lote é vazio; ela lê daqui as branches prontas
-    return []
+    """Os itens `pronto` do lote, com o diff resumido e a evidência do último parecer de DEV."""
+    itens = []
+    for demanda, _ in merge_lote.prontos(db_path):
+        dev = [e for e in evidencias.da_demanda(db_path, demanda) if e["fase"] == "dev"]
+        dados = dev[-1]["dados"] if dev else {}
+        ev = dados.get("evidencia") or {}
+        titulo = _ler(db_path, "SELECT title FROM demands WHERE id = ?", (demanda,))
+        itens.append(ItemLote(demanda, titulo[0][0] if titulo else "",
+                              [tuple(a) for a in dados.get("arquivos") or []], str(ev.get("antes") or "").strip(),
+                              str(ev.get("depois") or "").strip(), str(ev.get("metrica") or ""),
+                              bool(dev) and dev[-1]["passa"]))
+    return itens
 
 
 def medidas(db_path: Path, agora: datetime) -> list[str]:
@@ -128,31 +132,33 @@ def _montar(cabeca: str, secoes: list[tuple[str, list[str]]]) -> str:
     return t
 
 
-def texto_do_digest(db_path: Path, svc, agora: datetime, lote: list[ItemLote] | None = None) -> str:
+def texto_do_digest(db_path: Path, svc, agora: datetime, lote: list[ItemLote] | None = None,
+                    pedidos: dict[str, int] | None = None) -> str:
     lote = lote or []
     secoes = [("Feito (24 h):", feito(db_path, agora) or ["nada andou"]),
               ("Precisa de você:", precisa_de_voce(db_path, svc) or ["nada"]),
-              ("Lote:" if lote else "Lote: nada para aprovar", linhas_do_lote(lote)),
+              ("Lote:" if lote else "Lote: nada para aprovar", linhas_do_lote(lote, pedidos)),
               ("Medidas:", medidas(db_path, agora))]
     return _montar(f"Digest de {agora.astimezone(BRASILIA):%d/%m}.", secoes)
 
 
 def enfileirar_digest(db_path: Path, svc, agora: datetime) -> bool:
-    """Grava o digest do dia na outbox (e os pedidos de ok do lote) numa transação; False se já saiu hoje."""
+    """Grava o digest do dia na outbox; False se já saiu hoje. Os pedidos do lote saem antes, numa transação própria:
+    se o digest cair no meio, a próxima vez reaproveita os mesmos pedidos."""
     banco.preparar(db_path)
     chave = f"digest:{agora.astimezone(BRASILIA).date().isoformat()}"
+    if _ler(db_path, "SELECT 1 FROM outbox WHERE chave = ?", (chave,)):
+        return False
     lote = itens_do_lote(db_path)
-    texto = texto_do_digest(db_path, svc, agora, lote)  # antes da transação: ele abre conexões próprias
+    pedidos = merge_lote.pedir(db_path, agora) if lote else {}
+    texto = texto_do_digest(db_path, svc, agora, lote, pedidos)  # antes da transação: ele abre conexões próprias
     c = banco.conectar(db_path)
     try:
         with c:
             c.execute("BEGIN IMMEDIATE")
             if c.execute("SELECT 1 FROM outbox WHERE chave = ?", (chave,)).fetchone():
                 return False
-            dados = {"texto": texto}
-            if lote:
-                dados["botoes"] = [{"rotulo": r, "aprovacao_id": i} for r, i in botoes_do_lote(c, lote, agora)]
-            outbox.enfileirar(c, EFEITO_TEXTO, chave, "no_maximo_uma", dados, agora)
+            outbox.enfileirar(c, EFEITO_TEXTO, chave, "no_maximo_uma", {"texto": texto}, agora)
             return True
     finally:
         c.close()

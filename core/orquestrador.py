@@ -224,7 +224,7 @@ class _Volta:
         return "devolvida"
 
 
-def _config_executor() -> dict | None:
+def config_executor() -> dict | None:
     """repo, base e comando da suíte do ambiente; None se faltar algo ou o comando não for lista JSON de textos."""
     repo, base = os.environ.get("HUGGSOS_REPO", "").strip(), os.environ.get("HUGGSOS_BASE", "").strip() or "main"
     try:
@@ -239,7 +239,7 @@ def _config_executor() -> dict | None:
 def _dev(svc, db_path: Path, agora: datetime, produtor) -> dict[str, str]:
     """Cada demanda em DEV numa vez do executor; o nome da fase nova, "devolvida" ou o que falta para rodar."""
     mudou: dict[str, str] = {}
-    cfg = _config_executor()
+    cfg = config_executor()
     for d in sorted(svc.list_demands(Phase.DEV, limit=1000), key=lambda d: (d.created_at, d.id)):
         if produtor is None:
             mudou[d.id] = "executor sem produtor (Fase 0)"

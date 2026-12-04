@@ -110,17 +110,27 @@ def _item(n, verde=True):
                            "1 failed", "1 passed", "falhas por dia: 4 → 0", verde)
 
 
-def test_lote_monta_item_e_botoes(svc):
-    linhas = digest.linhas_do_lote([_item(1)])
-    assert "DEM-001: corrige o timeout" in linhas[0]
-    assert "2 arquivos, +30 -2" in linhas[0] and "antes: 1 failed" in linhas[0] and "depois: 1 passed" in linhas[0]
-    assert "falhas por dia: 4 → 0" in linhas[0]
+def test_lote_monta_item_com_o_pedido():
+    (linha, tudo) = digest.linhas_do_lote([_item(1)], {"DEM-001": 7, "tudo": 8})
+    assert "DEM-001: corrige o timeout" in linha
+    assert "2 arquivos, +30 -2" in linha and "antes: 1 failed" in linha and "depois: 1 passed" in linha
+    assert "falhas por dia: 4 → 0" in linha and linha.endswith("aprovar: pedido 7")
+    assert tudo == "aprovar tudo: pedido 8"
+
+
+def test_item_pronto_vira_um_pedido_citado_no_digest(svc):
+    dev = _em(svc, Phase.DEV)
+    _sql(svc, "INSERT INTO lote (demanda, branch, estado, quando) VALUES (?, ?, 'pronto', ?)",
+         (dev, f"demanda/{dev}", AGORA.isoformat()))
+    evidencias.gravar(svc.db_path, dev, "dev", "executor", Parecer(True, []),
+                      {"evidencia": {"antes": "1 failed", "depois": "1 passed", "metrica": "m: 4 → 0"},
+                       "arquivos": [["core/x.py", 3, 1]]}, AGORA)
+    assert digest.enfileirar_digest(svc.db_path, svc, AGORA) is True
+    assert digest.enfileirar_digest(svc.db_path, svc, AGORA + timedelta(days=1)) is True
     c = banco.conectar(svc.db_path)
-    with c:
-        verdes = digest.botoes_do_lote(c, [_item(1), _item(2)], AGORA)
-        misto = digest.botoes_do_lote(c, [_item(3), _item(4, verde=False)], AGORA)
-    n = c.execute("SELECT COUNT(*) FROM aprovacoes WHERE tipo = 'acao'").fetchone()[0]
+    pedidos = c.execute("SELECT id FROM aprovacoes WHERE efeito = 'lote' AND demanda = ?", (dev,)).fetchall()
+    textos = [json.loads(d)["texto"] for (d,) in c.execute("SELECT dados FROM outbox WHERE chave LIKE 'digest:%'")]
     c.close()
-    assert [r for r, _ in verdes] == ["aprovar DEM-001", "aprovar DEM-002", "aprovar tudo"]
-    assert [r for r, _ in misto] == ["aprovar DEM-003", "aprovar DEM-004"]
-    assert n == 5 and all(isinstance(i, int) for _, i in verdes + misto)
+    ((pedido,),) = pedidos  # o segundo dia reaproveita o pedido ainda aberto
+    for texto in textos:
+        assert f"{dev}: demanda em dev (1 arquivos, +3 -1)" in texto and f"aprovar: pedido {pedido}" in texto

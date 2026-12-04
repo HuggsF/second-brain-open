@@ -1141,7 +1141,7 @@ def despachante_cmd(uma_vez, intervalo):
     """Pede ao mantenedor, pelo Telegram, a confirmação das triagens que chegam pendentes (ADR-007)."""
     import time
     from datetime import datetime, timezone
-    from core import avisos, despachante, pulsos
+    from core import avisos, despachante, merge_lote, pulsos
     from core.confirmacoes import Confirmacoes
     from core.eventos import Eventos
     link_base = os.environ.get("HUGGSOS_LINK_BASE", "").strip()
@@ -1156,6 +1156,9 @@ def despachante_cmd(uma_vez, intervalo):
                                       relatar=lambda m: click.echo(f"despachante: {m}", err=True))
             if n:
                 click.echo(f"despachante: {n} evento(s) tratado(s)")
+            if merge_lote.ligado() and merge_lote.pendentes(settings.demands_db):
+                for dem, estado in _aplicar_lote(lambda m: click.echo(f"despachante: {m}", err=True)).items():
+                    click.echo(f"despachante: lote {dem}: {estado}")
         except Exception as exc:  # um ciclo ruim não derruba o serviço; o systemd guarda o log
             if pulsos.bloqueio(exc):
                 pulsos.registrar_trava(settings.demands_db, "despachante", datetime.now(timezone.utc), lenta=False)
@@ -1438,6 +1441,41 @@ def digest_enviar():
     svc, _ = _servico_demandas()
     ok = digest.enfileirar_digest(settings.demands_db, svc, datetime.now(timezone.utc))
     click.echo("digest enfileirado" if ok else "digest de hoje já tinha saído")
+
+
+@cli.group("lote")
+def lote_grupo():
+    """Lote de merge (Fase 7): aplica o item que o mantenedor aprovou no pedido do digest."""
+
+
+def _aplicar_lote(relatar) -> dict:
+    """Merge, suíte, push e deploy das confirmações aprovadas; desligado ou sem configuração, só registra."""
+    from datetime import datetime, timezone
+    from core import merge_lote, orquestrador
+    if not merge_lote.ligado():
+        relatar("merge do lote desligado (HUGGSOS_MERGE_LOTE): nada aplicado")
+        return {}
+    cfg = orquestrador.config_executor()
+    try:
+        deploy = json.loads(os.environ.get("HUGGSOS_DEPLOY", "").strip() or "null")
+    except ValueError:
+        deploy = False
+    deploy_ok = deploy is None or (isinstance(deploy, list) and deploy and all(isinstance(x, str) for x in deploy))
+    if cfg is None or not deploy_ok:
+        relatar("lote sem configuração: HUGGSOS_REPO, HUGGSOS_TESTES e HUGGSOS_DEPLOY (opcional) em lista JSON")
+        return {}
+    return merge_lote.aplicar_aprovadas(settings.demands_db, datetime.now(timezone.utc), repo=cfg["repo"],
+                                        principal=cfg["base"], deploy=deploy, comando_testes=cfg["comando_testes"],
+                                        relatar=relatar)
+
+
+@lote_grupo.command("aplicar")
+def lote_aplicar():
+    """Aplica as confirmações de lote aprovadas (o despachante chama ao ver uma); imprime o estado de cada item."""
+    from core.nucleo import banco
+    banco.preparar(settings.demands_db)
+    for dem, estado in _aplicar_lote(click.echo).items():
+        click.echo(f"{dem}: {estado}")
 
 
 @cli.group("coletor")
