@@ -7,6 +7,7 @@ sistema e não alcançam este socket, então não aprovam as próprias propostas
 from __future__ import annotations
 
 import functools
+import json
 from urllib.parse import quote
 import os
 import re
@@ -67,7 +68,7 @@ ROTAS_DOS_DOIS_PAPEIS = {"/api/eu", "/api/projetos", "/api/projetos/{slug}", "/a
                          "/api/demandas/{id}/fase", "/api/demandas/{id}/bloquear", "/api/demandas/{id}/desbloquear",
                          "/api/demandas/{id}/cancelar", "/api/artefatos", "/api/artefatos/{sha}", "/api/chamados", "/api/chamados/{id}",
                          "/api/chamados/{id}/estado", "/api/chamados/{id}/comentario",
-                         "/api/chamados/{id}/ingerir", "/api/fornecedores", "/api", "/api/{resto:path}"}
+                         "/api/chamados/{id}/ingerir", "/api/fornecedores", "/api/pendencias", "/api", "/api/{resto:path}"}
 
 
 def sincronizar_indice() -> None:
@@ -762,6 +763,63 @@ async def responder_execucao(request: Request) -> JSONResponse:
     return JSONResponse(_execucao_json(*item))
 
 
+# -- atuando e pendências -------------------------------------------------------------------------------------
+
+# Ativo = o agente está com a execução na mão: triada ou em execução, com dono. `aguardando_aprovacao` espera gente.
+ESTADOS_ATIVOS = (Estado.TRIADA.value, Estado.EM_EXECUCAO.value)
+
+
+@so_mantenedor
+async def atuando(request: Request) -> JSONResponse:
+    from core import orquestrador
+    from core.nucleo import banco
+    db = settings.demands_db
+    banco.preparar(db)
+    c = banco.conectar(db)
+    try:
+        donos = c.execute("SELECT dono, COUNT(*), MAX(atualizada) FROM execucoes WHERE dono != '' AND estado IN (?, ?)"
+                          " GROUP BY dono ORDER BY dono", ESTADOS_ATIVOS).fetchall()
+        desde = dict(c.execute("SELECT demanda, quando FROM orquestrador_espera").fetchall())
+    finally:
+        c.close()
+    return JSONResponse({"donos": [{"dono": d, "execucoes_ativas": n, "ultima": u} for d, n, u in donos],
+                         "esperando": [{"demanda": d, "motivo": m, "desde": desde.get(d, "")}
+                                       for d, m in orquestrador.esperando(db)]})
+
+
+async def pendencias(request: Request) -> JSONResponse:
+    """O que espera decisão: o mantenedor vê tudo; a colaboradora só o que é de demanda de projeto dela."""
+    from core.nucleo import banco
+    mantenedor = request.state.identidade.papel == "mantenedor"
+    db, agora = settings.demands_db, _agora().isoformat(timespec="seconds")
+    banco.preparar(db)
+    itens = []
+    if mantenedor:  # proposta não tem projeto: é só do mantenedor
+        itens += [{"tipo": "proposta", "id": p["caminho"], "titulo": p["titulo"], "desde": p["coletado_em"],
+                   "link": "/caixa"} for p in inbox.listar(settings.vault_dir)]
+    c = banco.conectar(db)
+    try:
+        for id_, demanda, cp, atualizada in c.execute(
+                "SELECT id, demanda, checkpoint, atualizada FROM execucoes WHERE estado = ? ORDER BY id",
+                (Estado.AGUARDANDO_APROVACAO.value,)):
+            objetivo = str(json.loads(cp).get("objetivo") or "")
+            itens.append({"tipo": "execucao", "id": str(id_), "titulo": objetivo or f"execução {id_}",
+                          "desde": atualizada, "link": "/execucoes", "demanda": demanda})
+        for id_, demanda, tipo, descricao, criada in c.execute(
+                "SELECT id, demanda, tipo, descricao, criada FROM aprovacoes WHERE respondida_em IS NULL"
+                " AND expira > ? ORDER BY id", (agora,)):
+            itens.append({"tipo": "aprovacao", "id": str(id_), "titulo": descricao or tipo, "desde": criada,
+                          "link": f"/demandas/{demanda}", "demanda": demanda})
+    finally:
+        c.close()
+    if not mantenedor:
+        svc = _servico()
+        itens = [i for i in itens if i["tipo"] != "proposta" and _ve(request, svc.get_demand(i["demanda"]))]
+    for i in itens:
+        i.pop("demanda", None)
+    return JSONResponse({"pendencias": itens})
+
+
 def _alvo_visivel(ident: acesso.Identidade, tipo: str, alvo: str) -> bool:
     """O alvo existe e o papel o vê; quem não vê recebe o mesmo 404 de inexistente."""
     if tipo == "demanda":
@@ -1039,6 +1097,8 @@ def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
         Route("/api/execucoes", execucoes),
         Route("/api/custo", custo),
         Route("/api/saude", saude),
+        Route("/api/atuando", atuando),
+        Route("/api/pendencias", pendencias),
         Route("/api/execucoes/{id}/responder", responder_execucao, methods=["POST"]),
         Route("/api/confirmacoes/{codigo}", confirmacao),
         Route("/api/confirmacoes/{codigo}", responder_confirmacao, methods=["POST"]),
