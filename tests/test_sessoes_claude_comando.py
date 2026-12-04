@@ -29,7 +29,7 @@ def test_flags_obrigatorias():
     assert argv[argv.index("--setting-sources") + 1] == "project"
     assert argv[argv.index("--mcp-config") + 1] == "/sockets/mcp.json"
     assert argv[argv.index("-w") + 1] == "/trabalho"
-    assert "--user=1000:1000" in argv and "--userns=keep-id" in argv  # usuário sem privilégio (trabalho, uid 1000)
+    assert "--user=1000:1000" in argv and "--userns=keep-id:uid=1000,gid=1000" in argv and "--userns=keep-id" not in argv  # usuário sem privilégio (trabalho, uid 1000)
     assert argv.index("--user=1000:1000") < argv.index("localhost/huggsos-claude:1")
     assert "CLAUDE_CONFIG_DIR=/estado" in argv
     assert argv[argv.index("--allowedTools") + 1] == "Read,Grep"

@@ -31,15 +31,28 @@ if [ -n "$precisa" ]; then
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $precisa
 fi
+# keep-id:uid=1000,gid=1000 (o usuário trabalho da imagem) exige Podman 4.3 ou mais novo
+VERSAO_PODMAN=$(podman version --format '{{.Client.Version}}')
+if [ "$(printf '4.3
+%s
+' "$VERSAO_PODMAN" | sort -V | head -n1)" != 4.3 ]; then
+  echo "Podman $VERSAO_PODMAN é antigo: as sessões precisam do 4.3 ou mais novo (keep-id com uid)" >&2; exit 1
+fi
 
 echo "== 2. usuário e grupo"
 getent group "$GRUPO" >/dev/null || groupadd --system "$GRUPO"
 if ! id "$DONO" >/dev/null 2>&1; then
   useradd --system --gid "$GRUPO" --home-dir "$CASA" --create-home --shell /usr/sbin/nologin "$DONO"
 fi
-# faixas de subuid/subgid para o rootless (useradd --system não cria)
-grep -q "^$DONO:" /etc/subuid || usermod --add-subuids 200000-265535 "$DONO"
-grep -q "^$DONO:" /etc/subgid || usermod --add-subgids 200000-265535 "$DONO"
+# faixas de subuid/subgid para o rootless (useradd --system não cria): a que já existe fica; senão, a próxima
+# faixa livre depois de todas as dos outros usuários (cerebro, openbot, mantenedor), a mesma nos dois arquivos
+touch /etc/subuid /etc/subgid
+if ! grep -q "^$DONO:" /etc/subuid || ! grep -q "^$DONO:" /etc/subgid; then
+  INICIO=$(awk -F: 'BEGIN { m = 100000 } NF == 3 && $2 + $3 > m { m = $2 + $3 } END { print m }' /etc/subuid /etc/subgid)
+  FIM=$((INICIO + 65536 - 1))
+  grep -q "^$DONO:" /etc/subuid || usermod --add-subuids "$INICIO-$FIM" "$DONO"
+  grep -q "^$DONO:" /etc/subgid || usermod --add-subgids "$INICIO-$FIM" "$DONO"
+fi
 # quem fala com o lançador: o painel (cerebro) e quem rodou o sudo
 id cerebro >/dev/null 2>&1 && usermod -aG "$GRUPO" cerebro
 if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then usermod -aG "$GRUPO" "$SUDO_USER"; fi
@@ -92,8 +105,10 @@ StateDirectory=huggsos-lancador
 StateDirectoryMode=0750
 RuntimeDirectory=huggsos-lancador
 RuntimeDirectoryMode=0750
-UMask=0007
+UMask=0077
 # atualiza o clone antes de abrir worktrees; sem rede, segue com o que tem
+# NoNewPrivileges desliga o setuid do newuidmap: o "+" recria o namespace do usuário fora dele (vale após reboot)
+ExecStartPre=+/usr/sbin/runuser -u huggsos-lancador -- env HOME=$CASA XDG_RUNTIME_DIR=/run/user/$UIDL podman system migrate
 ExecStartPre=-/usr/bin/git -C $CLONE fetch --quiet origin +refs/heads/*:refs/heads/*
 ExecStart=$VENV/bin/python $APP/cli.py sessao lancador --banco $CASA/sessoes.db --raiz $SESSOES
 Restart=on-failure
@@ -126,6 +141,8 @@ for _ in $(seq 1 30); do [ -S /run/huggsos-lancador/lancador.sock ] && break; sl
 
 echo "== 6. verificações"
 falhou=0
+# namespace do usuário quebrado (subuid, newuidmap) falha aqui, não na primeira sessão
+como podman run --rm localhost/huggsos-claude:latest true || { echo "podman rootless não roda a imagem"; falhou=1; }
 printf '%-18s %s\n' huggsos-lancador "$(systemctl is-active huggsos-lancador || true)"
 [ "$(systemctl is-active huggsos-lancador || true)" = active ] || falhou=1
 ls -l /run/huggsos-lancador/lancador.sock || falhou=1

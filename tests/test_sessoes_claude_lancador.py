@@ -198,3 +198,34 @@ def test_socket_ida_e_volta(tmp_path, repo):
     eventos = list(cliente.pedir(caminho, {"pedido": "mensagem", "sessao": sessao, "texto": "oi"}))
     assert eventos[-1] == {"fim": True} and len(eventos) > 1
     assert list(cliente.pedir(caminho, {"pedido": "nada"})) == [{"erro": "pedido_invalido"}]
+
+
+def test_servir_poe_o_socket_em_0660_logo_apos_o_bind(tmp_path, monkeypatch):
+    # roda também sem AF_UNIX: socket e chmod falsos
+    ordem = []
+
+    class Parar(Exception):
+        pass
+
+    class SocketFalso:
+        def bind(self, caminho):
+            ordem.append(("bind", caminho))
+
+        def listen(self, n):
+            ordem.append(("listen", n))
+
+        def accept(self):
+            raise Parar
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(lancador.socket, "AF_UNIX", 1, raising=False)
+    monkeypatch.setattr(lancador.socket, "socket", lambda *a: SocketFalso())
+    monkeypatch.setattr(lancador.os, "chmod", lambda caminho, modo: ordem.append(("chmod", modo)))
+    with pytest.raises(Parar):
+        lancador.servir(tmp_path / "l.sock", None)
+    assert [o[0] for o in ordem] == ["bind", "chmod", "listen"] and ordem[1] == ("chmod", 0o660)

@@ -50,3 +50,21 @@ def test_mcp_json_vazio():
 def test_script_passa_bash_n():
     r = subprocess.run(["bash", "-n", str(RAIZ / "scripts" / "instalar-lancador.sh")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_unidade_aquece_o_userns_fora_do_nnp_e_confere_a_imagem():
+    assert re.search(r"ExecStartPre=\+/usr/sbin/runuser -u huggsos-lancador -- env HOME=\S+ "
+                     r"XDG_RUNTIME_DIR=/run/user/\S+ podman system migrate", SCRIPT)
+    assert "como podman run --rm localhost/huggsos-claude:latest true" in SCRIPT
+
+
+def test_script_exige_podman_4_3():
+    assert "podman version --format '{{.Client.Version}}'" in SCRIPT and "4.3" in SCRIPT
+
+
+def test_subuid_sem_faixa_fixa():
+    assert "200000" not in SCRIPT and "65536" in SCRIPT
+
+
+def test_unidade_umask_0077():
+    assert "UMask=0077" in SCRIPT and "UMask=0007" not in SCRIPT
