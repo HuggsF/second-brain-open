@@ -144,6 +144,18 @@ def test_montar_servico_usa_huggsos_repo_e_le_o_token_na_hora(tmp_path, repo, mo
     assert s.token() == TOKEN
 
 
+def test_montar_servico_le_o_tempo_maximo(tmp_path, repo, monkeypatch):
+    monkeypatch.setenv("HUGGSOS_REPO", str(repo))
+    monkeypatch.delenv("HUGGSOS_CLAUDE_TEMPO_MAX", raising=False)
+    assert lancador.montar_servico(tmp_path / "d.db", tmp_path / "s", tmp_path / "t").tempo_max == 1800
+    monkeypatch.setenv("HUGGSOS_CLAUDE_TEMPO_MAX", "90")
+    assert lancador.montar_servico(tmp_path / "d.db", tmp_path / "s", tmp_path / "t").tempo_max == 90
+    for ruim in ("0", "-5", "abc", "1.5"):
+        monkeypatch.setenv("HUGGSOS_CLAUDE_TEMPO_MAX", ruim)
+        with pytest.raises(RuntimeError, match="HUGGSOS_CLAUDE_TEMPO_MAX"):
+            lancador.montar_servico(tmp_path / "d.db", tmp_path / "s", tmp_path / "t")
+
+
 def test_valor_nao_hashavel_ou_base_perigosa_da_pedido_invalido(tmp_path, repo):
     s = _servico(tmp_path, repo)
     for pedido in ({"pedido": []}, {"pedido": {}}, {"pedido": "abrir", "projeto": "huggsos", "base": ""},

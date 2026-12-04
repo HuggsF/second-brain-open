@@ -11,7 +11,7 @@ def _argv(primeira=True, mensagem="oi"):
     m = Montagens(Path("/srv/huggsos/sessoes/worktrees") / SID, Path("/srv/huggsos/sessoes/estado") / SID,
                   Path("/srv/huggsos/sessoes/sockets"))
     return comando(SID, m, mensagem, primeira=primeira, imagem="localhost/huggsos-claude:1",
-                   ferramentas=["Read", "Grep"], mcp_config=PurePosixPath("/sockets/mcp.json"))
+                   ferramentas=["Read", "Grep"], mcp_config=PurePosixPath("/sockets/mcp.json"), tempo_max=1800)
 
 
 def _junto(argv):
@@ -32,6 +32,8 @@ def test_flags_obrigatorias():
     assert "--user=1000:1000" in argv and "--userns=keep-id:uid=1000,gid=1000" in argv and "--userns=keep-id" not in argv  # usuário sem privilégio (trabalho, uid 1000)
     assert argv.index("--user=1000:1000") < argv.index("localhost/huggsos-claude:1")
     assert "CLAUDE_CONFIG_DIR=/estado" in argv
+    assert argv[argv.index("HOME=/estado") - 1] == "-e"  # home só de leitura quebra o Claude Code
+    assert argv[argv.index("--timeout") + 1] == "1800" and argv.index("--timeout") < argv.index("localhost/huggsos-claude:1")
     assert argv[argv.index("--allowedTools") + 1] == "Read,Grep"
     claude = argv.index("claude")
     assert argv[claude - 1] == "localhost/huggsos-claude:1" and argv[claude + 1] == "-p"

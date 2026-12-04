@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Iterator
 
 from core.sessoes_claude.executor_podman import ExecutorPodman
-from core.sessoes_claude.servico import SemToken, SessaoInexistente, SessaoOcupada, ServicoSessoes
+from core.sessoes_claude.servico import TEMPO_MAX_S, SemToken, SessaoInexistente, SessaoOcupada, ServicoSessoes
 
 PROJETOS = ("huggsos",)
 FIM = {"fim": True}
@@ -39,11 +39,17 @@ def ler_token(caminho: Path) -> str:
 
 
 def montar_servico(db_path: Path, raiz: Path, caminho_token: Path) -> ServicoSessoes:
-    """O serviço real: repositório de `HUGGSOS_REPO`, executor Podman e o token lido do arquivo a cada processo."""
+    """O serviço real: repositório de `HUGGSOS_REPO`, executor Podman e o token lido do arquivo a cada processo.
+
+    O serviço, ao nascer, devolve a `parada` as sessões que ficaram `ativa` e para os contêineres delas."""
     repo = os.environ.get("HUGGSOS_REPO", "").strip()
     if not repo:
         raise RuntimeError("HUGGSOS_REPO não definido")
-    return ServicoSessoes(db_path, Path(repo), raiz, ExecutorPodman(), lambda: ler_token(caminho_token))
+    tempo = os.environ.get("HUGGSOS_CLAUDE_TEMPO_MAX", "").strip() or str(TEMPO_MAX_S)
+    if not (tempo.isdigit() and int(tempo) > 0):
+        raise RuntimeError("HUGGSOS_CLAUDE_TEMPO_MAX tem de ser um inteiro positivo (segundos)")
+    return ServicoSessoes(db_path, Path(repo), raiz, ExecutorPodman(), lambda: ler_token(caminho_token),
+                          tempo_max=int(tempo))
 
 
 def _valido(pedido) -> bool:

@@ -16,7 +16,7 @@ def nome_conteiner(sessao_id: str) -> str:
 
 
 def comando(sessao_id: str, montagens: Montagens, mensagem: str, *, primeira: bool, imagem: str,
-            ferramentas: list[str], mcp_config: PurePath) -> list[str]:
+            ferramentas: list[str], mcp_config: PurePath, tempo_max: int) -> list[str]:
     """Só três montagens; o token entra pelo nome (`-e`), com o valor no ambiente do processo, nunca no argv."""
     argv = ["podman", "run", "--rm", "-i", "--name", nome_conteiner(sessao_id),
             "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
@@ -24,9 +24,10 @@ def comando(sessao_id: str, montagens: Montagens, mensagem: str, *, primeira: bo
             "--user=1000:1000", "--userns=keep-id:uid=1000,gid=1000",
             f"--memory={os.environ.get('HUGGSOS_CLAUDE_MEMORIA') or '2g'}",
             f"--cpus={os.environ.get('HUGGSOS_CLAUDE_CPUS') or '1'}",
+            "--timeout", str(tempo_max),  # o podman derruba o contêiner de uma mensagem que não termina
             "-v", f"{montagens.worktree}:/trabalho", "-v", f"{montagens.estado}:/estado",
             "-v", f"{montagens.sockets}:/sockets:ro",
-            "-e", "CLAUDE_CONFIG_DIR=/estado", "-e", "CLAUDE_CODE_OAUTH_TOKEN", "-w", "/trabalho",
+            "-e", "CLAUDE_CONFIG_DIR=/estado", "-e", "HOME=/estado", "-e", "CLAUDE_CODE_OAUTH_TOKEN", "-w", "/trabalho",
             imagem,
             "claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
             "--mcp-config", PurePath(mcp_config).as_posix(),

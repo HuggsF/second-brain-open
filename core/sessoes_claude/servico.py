@@ -23,6 +23,7 @@ from core.tracing import mask_sensitive
 MCP_CONFIG = PurePosixPath("/sockets/mcp.json")
 IMAGEM = "localhost/huggsos-claude:latest"
 MAX_ERRO = 500
+TEMPO_MAX_S = 1800
 _OCULTO = "[token]"
 
 
@@ -51,11 +52,29 @@ def _agora() -> str:
 
 class ServicoSessoes:
     def __init__(self, db_path: Path, repo: Path, raiz: Path, executor: Executor, token: Callable[[], str], *,
-                 imagem: str = IMAGEM, ferramentas: list[str] | None = None) -> None:
+                 imagem: str = IMAGEM, ferramentas: list[str] | None = None, tempo_max: int = TEMPO_MAX_S) -> None:
         self.db_path, self.repo, self.raiz = Path(db_path), Path(repo), Path(raiz)
         self.executor, self.token = executor, token
-        self.imagem, self.ferramentas = imagem, list(ferramentas or [])
+        self.imagem, self.ferramentas, self.tempo_max = imagem, list(ferramentas or []), tempo_max
         banco.preparar(self.db_path)
+        self._recuperar()
+
+    def _recuperar(self) -> None:
+        """Na partida, nenhuma mensagem está em curso: a `ativa` que sobrou é de um lançador que caiu."""
+        motivo = "lançador reiniciado"
+        c = banco.conectar(self.db_path)
+        try:
+            with c:
+                ids = [i for (i,) in c.execute("SELECT id FROM sessoes_claude WHERE estado = 'ativa'")]
+                for sessao_id in ids:
+                    c.execute("UPDATE sessoes_claude SET estado = 'parada', processo = NULL, motivo = ?, atualizada = ?"
+                              " WHERE id = ?", (motivo, _agora(), sessao_id))
+                    c.execute("INSERT INTO eventos_sessao (sessao, tipo, quando, dados) VALUES (?, 'erro', ?, ?)",
+                              (sessao_id, _agora(), json.dumps({"erro": motivo}, ensure_ascii=False)))
+        finally:
+            c.close()
+        for sessao_id in ids:  # o contêiner da mensagem pode ter sobrevivido ao lançador
+            self.executor.parar(nome_conteiner(sessao_id))
 
     def _montagens(self, sessao_id: str) -> Montagens:
         return Montagens(self.raiz / "worktrees" / sessao_id, self.raiz / "estado" / sessao_id,
@@ -127,7 +146,8 @@ class ServicoSessoes:
                 env.pop("ANTHROPIC_API_KEY", None)  # com ela, `-p` usa a chave e não a assinatura
                 env["CLAUDE_CODE_OAUTH_TOKEN"] = token
                 argv = comando(sessao_id, self._montagens(sessao_id), mensagem, primeira=primeira,
-                               imagem=self.imagem, ferramentas=self.ferramentas, mcp_config=MCP_CONFIG)
+                               imagem=self.imagem, ferramentas=self.ferramentas, mcp_config=MCP_CONFIG,
+                               tempo_max=self.tempo_max)
                 saida = self.executor.rodar(argv, env)
                 for linha in saida:
                     if not linha.strip():
@@ -147,6 +167,10 @@ class ServicoSessoes:
                 erro = mask_sensitive(f"{type(exc).__name__}: {exc}".replace(token, _OCULTO))[:MAX_ERRO]
             if erro:
                 yield self._gravar(sessao_id, Evento("erro", {"erro": erro}, sessao_id, True), token)
+        except GeneratorExit:  # quem consome fechou o fluxo; não dá mais para devolver, só gravar
+            if not final:
+                self._gravar(sessao_id, Evento("erro", {"erro": "consumidor desconectou"}, sessao_id, True), token)
+            raise
         finally:  # fim, limite, erro ou quem consome parou de ler
             try:
                 if not final and saida is not None:  # sem evento final o processo pode estar vivo

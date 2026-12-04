@@ -232,6 +232,40 @@ def test_parar_de_ler_derruba_o_processo(tmp_path, repo):
     assert _linha(tmp_path / "demands.db", sid)["estado"] == "parada"
 
 
+def test_consumidor_que_desconecta_grava_erro(tmp_path, repo):
+    ex = ExecutorFalso(_linhas("conversa_simples"))
+    svc = _servico(tmp_path, repo, ex)
+    sid = svc.abrir("huggsos", "main")
+    fluxo = svc.enviar(sid, "oi")
+    next(fluxo)
+    fluxo.close()
+    gravados = svc.eventos(sid)
+    assert [e["tipo"] for e in gravados] == ["inicio", "erro"]
+    assert gravados[-1]["dados"]["erro"] == "consumidor desconectou"
+
+
+def test_partida_recupera_sessao_ativa(tmp_path, repo):
+    svc = _servico(tmp_path, repo, ExecutorFalso())
+    ativa, parada = svc.abrir("huggsos", "main"), svc.abrir("huggsos", "main")
+    _marcar_ativa(tmp_path / "demands.db", ativa)
+    ex = ExecutorFalso()
+    _servico(tmp_path, repo, ex)  # o lançador reiniciou
+    linha = _linha(tmp_path / "demands.db", ativa)
+    assert linha["estado"] == "parada" and linha["motivo"] == "lançador reiniciado"
+    assert [(e["tipo"], e["dados"]["erro"]) for e in svc.eventos(ativa)] == [("erro", "lançador reiniciado")]
+    assert ex.parados == [f"huggsos-claude-{ativa}"]
+    assert svc.eventos(parada) == []
+
+
+def test_tempo_max_vai_ao_comando(tmp_path, repo):
+    ex = ExecutorFalso(_linhas("conversa_simples"))
+    svc = ServicoSessoes(tmp_path / "demands.db", repo, tmp_path / "sessoes", ex, lambda: TOKEN, tempo_max=60)
+    sid = svc.abrir("huggsos", "main")
+    list(svc.enviar(sid, "oi"))
+    argv = ex.chamadas[0][0]
+    assert argv[argv.index("--timeout") + 1] == "60"
+
+
 def test_fim_normal_nao_chama_parar(tmp_path, repo):
     ex = ExecutorFalso(_linhas("conversa_simples"))
     svc = _servico(tmp_path, repo, ex)
