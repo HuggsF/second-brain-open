@@ -26,8 +26,17 @@ RUNTIME=$BASE/runtime
 BANCO=$RUNTIME/demands.db
 SOQUETE=/run/huggsos/painel.sock
 DONO=cerebro
+ARTEFATOS=$RUNTIME/artefatos
+PAPEIS=$RUNTIME/papeis.yaml
+# Identidade pelo Cloudflare Access: arquivo do mantenedor na VPS (cerebro:cerebro, 0640) com
+# HUGGSOS_ACCESS_EQUIPE=<dominio-do-time>.cloudflareaccess.com e HUGGSOS_ACCESS_AUD=<audiência da aplicação>.
+# Sem os dois o painel não é instalado: sem identidade validada ele recusaria tudo.
+PAINEL_ENV=$RUNTIME/painel.env
 
 [ "$(id -u)" -eq 0 ] || { echo "rode com sudo" >&2; exit 1; }
+for v in HUGGSOS_ACCESS_EQUIPE HUGGSOS_ACCESS_AUD; do
+  grep -Eq "^$v=.+" "$PAINEL_ENV" 2>/dev/null || { echo "falta $v em $PAINEL_ENV; o painel não é instalado sem o Access" >&2; exit 1; }
+done
 como() { sudo -u "$DONO" env HOME="$RUNTIME" npm_config_cache="$RUNTIME/.npm" "$@"; }
 
 echo "== 1. código: $RAMO"
@@ -41,6 +50,12 @@ if [ -f "$BANCO" ]; then
   copia="$RUNTIME/backups/demands-$(date -u +%Y%m%dT%H%M%SZ).db"
   como "$VENV/bin/python" -c "import sqlite3,sys; a=sqlite3.connect(sys.argv[1]); b=sqlite3.connect(sys.argv[2]); a.backup(b); b.close()" "$BANCO" "$copia"
   echo "backup do banco: $copia"
+fi
+if [ -d "$ARTEFATOS" ]; then
+  arq="$RUNTIME/backups/artefatos-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+  tar -czf "$arq" -C "$RUNTIME" artefatos
+  chown "$DONO:$DONO" "$arq"; chmod 600 "$arq"
+  echo "backup dos artefatos: $arq"
 fi
 
 echo "== 2. dependências e front"
@@ -60,7 +75,11 @@ else
 fi
 
 echo "== 3. fichas e banco fora do repositório (ADR-009)"
-install -d -o "$DONO" -g "$DONO" -m 750 "$FICHAS" "$RUNTIME"
+install -d -o "$DONO" -g "$DONO" -m 750 "$FICHAS" "$RUNTIME" "$ARTEFATOS"
+# o banco de orçamento fica em $APP/.runtime e o cerebro precisa poder criá-lo
+install -d -o "$DONO" -g "$DONO" -m 750 "$APP/.runtime"
+# mapa e-mail -> papel: nasce vazio (ninguém entra) e nunca é sobrescrito
+[ -e "$PAPEIS" ] || install -m 640 -o "$DONO" -g "$DONO" /dev/null "$PAPEIS"
 # -n: nunca sobrescreve o que já está na VPS; só traz arquivos novos (uma auditoria nova, por exemplo)
 cp -rn "$APP/fichas/_modelos" "$APP/fichas/assistente-pessoal" "$FICHAS/"
 chown -R "$DONO:$DONO" "$FICHAS"
@@ -112,6 +131,9 @@ Environment=BRAIN_INDEX_PATH=$RUNTIME/indice-busca.db
 Environment=BRAIN_FICHAS_DIR=$FICHAS
 Environment=BRAIN_DEMANDS_DB=$BANCO
 Environment=PAINEL_UDS=$SOQUETE
+Environment=BRAIN_ARTEFATOS_DIR=$ARTEFATOS
+Environment=HUGGSOS_PAPEIS=$PAPEIS
+EnvironmentFile=$PAINEL_ENV
 RuntimeDirectory=huggsos
 RuntimeDirectoryMode=0750
 UMask=0007
