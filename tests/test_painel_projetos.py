@@ -178,7 +178,7 @@ class PainelProjetosTests(unittest.TestCase):
         self.assertEqual(resposta.status_code, 200, resposta.text)
         self.assertEqual(resposta.json()["fase"], "spike")
         historico = self.svc.get_demand(self.d1.id).agent_history
-        self.assertEqual(historico[-1]["agent_id"], "painel:hugo")
+        self.assertEqual(historico[-1]["agent_id"], "painel:mantenedor:local@exemplo.test")
 
     def test_mudar_fase_recusas(self):
         url = f"/api/demandas/{self.d1.id}/fase"

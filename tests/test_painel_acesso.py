@@ -176,3 +176,36 @@ def test_algoritmo_hs256_e_none_recusados_401():
         with pytest.raises(AcessoNegado) as e:
             _identificar(tok)
         assert e.value.status == 401
+
+
+# -- autoria vem da identidade -----------------------------------------------------------------------------
+
+@pytest.fixture
+def painel_com_demanda(tmp_path, monkeypatch):
+    from unittest import mock
+
+    from backend import painel_api
+    from config import settings
+    from core.demand_lifecycle import DemandLifecycleService
+    monkeypatch.delenv("HUGGSOS_ACESSO_LOCAL", raising=False)
+    monkeypatch.delenv("PAINEL_UDS", raising=False)
+    banco = tmp_path / "runtime" / "demands.db"
+    with mock.patch.object(settings, "demands_db", banco):
+        svc = DemandLifecycleService(banco)
+        demanda = svc.create_demand("Coletor fictício", tags=None)
+        ident = lambda token: Identidade(EMAIL, "colaboradora")  # noqa: E731
+        yield TestClient(painel_api.criar_app(web_dir=tmp_path, identificador=ident)), svc, demanda.id
+
+
+def test_transicao_grava_ator_da_identidade(painel_com_demanda):
+    cliente, svc, did = painel_com_demanda
+    r = cliente.post(f"/api/demandas/{did}/cancelar", json={"motivo": "esperando resposta"})
+    assert r.status_code == 200, r.text
+    assert svc.get_demand(did).agent_history[-1]["agent_id"] == "painel:colaboradora:pessoa@exemplo.test"
+
+
+def test_corpo_nao_escolhe_ator(painel_com_demanda):
+    cliente, svc, did = painel_com_demanda
+    r = cliente.post(f"/api/demandas/{did}/cancelar", json={"motivo": "x", "ator": "painel:mantenedor:outra@exemplo.test"})
+    assert r.status_code == 200, r.text
+    assert svc.get_demand(did).agent_history[-1]["agent_id"] == "painel:colaboradora:pessoa@exemplo.test"

@@ -140,6 +140,12 @@ async def busca(request: Request) -> JSONResponse:
     return JSONResponse({"pergunta": pergunta, "fontes": fontes, "avisos": resultado.get("gaps") or []})
 
 
+def ator(request: Request) -> str:
+    """Quem agiu vem da identidade validada na borda, nunca do corpo do pedido."""
+    i = request.state.identidade
+    return f"painel:{i.papel}:{i.email}"
+
+
 async def _json(request: Request) -> Optional[Dict[str, Any]]:
     if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
         return None
@@ -178,7 +184,6 @@ async def recusar(request: Request) -> JSONResponse:
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _ACOES = {Phase.BLOCKED, Phase.CANCELLED}  # têm rota própria, fora dos botões de fase
 MAX_SECAO = 60_000
-ATOR = "painel:hugo"
 
 
 class _Recusa(ValueError):
@@ -395,14 +400,14 @@ def _motivo(corpo: Dict[str, Any], obrigatorio: bool = True) -> str:
 
 
 async def _acao_de_demanda(request: Request, executar) -> JSONResponse:
-    """Roda `executar(svc, id, corpo)` e traduz os erros do serviço; os portões ficam no serviço."""
+    """Roda `executar(svc, id, corpo, ator)` e traduz os erros do serviço; os portões ficam no serviço."""
     corpo = await _json(request)
     if corpo is None:
         return JSONResponse({"erro": "envie JSON"}, status_code=415)
     svc = _servico()
     did = request.path_params["id"].strip().upper()
     try:
-        executar(svc, did, corpo)
+        executar(svc, did, corpo, ator(request))
     except _Recusa as exc:
         return JSONResponse({"erro": str(exc)}, status_code=400)
     except DemandNotFoundError:
@@ -418,31 +423,31 @@ async def _acao_de_demanda(request: Request, executar) -> JSONResponse:
 
 
 async def mudar_fase(request: Request) -> JSONResponse:
-    def executar(svc, did, corpo):
+    def executar(svc, did, corpo, quem):
         try:
             alvo = Phase(corpo.get("fase"))
         except ValueError:
             raise _Recusa(f"fase desconhecida: {corpo.get('fase')}")
         motivo = _motivo(corpo, obrigatorio=False)
-        svc.transition(did, alvo, actor=ATOR, reason=motivo, rework_reason=motivo)
+        svc.transition(did, alvo, actor=quem, reason=motivo, rework_reason=motivo)
     return await _acao_de_demanda(request, executar)
 
 
 async def bloquear(request: Request) -> JSONResponse:
-    def executar(svc, did, corpo):
+    def executar(svc, did, corpo, quem):
         motivo = _motivo(corpo)
-        svc.block_demand(did, waiting_on=motivo, actor=ATOR, reason=motivo)
+        svc.block_demand(did, waiting_on=motivo, actor=quem, reason=motivo)
     return await _acao_de_demanda(request, executar)
 
 
 async def desbloquear(request: Request) -> JSONResponse:
-    return await _acao_de_demanda(request, lambda svc, did, corpo: svc.unblock_demand(
-        did, actor=ATOR, reason=_motivo(corpo)))
+    return await _acao_de_demanda(request, lambda svc, did, corpo, quem: svc.unblock_demand(
+        did, actor=quem, reason=_motivo(corpo)))
 
 
 async def cancelar(request: Request) -> JSONResponse:
-    return await _acao_de_demanda(request, lambda svc, did, corpo: svc.cancel_demand(
-        did, reason=_motivo(corpo), actor=ATOR))
+    return await _acao_de_demanda(request, lambda svc, did, corpo, quem: svc.cancel_demand(
+        did, reason=_motivo(corpo), actor=quem))
 
 
 # -- confirmação pelo link (ADR-006 da ficha assistente-pessoal) ---------------------------------------
@@ -528,12 +533,13 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
             return JSONResponse({"erro": str(exc)}, status_code=400)
         return JSONResponse({"resposta": "avaliada", "avaliados": n})
     if conf.tipo == "acao":
-        return _responder_acao(conf_db, conf, codigo, resposta, corpo)
+        return _responder_acao(conf_db, conf, codigo, resposta, corpo, ator(request))
     eventos = Eventos(settings.demands_db)
+    quem = ator(request)
     try:
         if resposta == "devolvida":
             conf_db.responder(codigo, "devolvida", _motivo(corpo), _agora())
-            eventos.registrar(d.id, "confirmacao.respondida", ATOR,
+            eventos.registrar(d.id, "confirmacao.respondida", quem,
                               {"tipo_confirmacao": conf.tipo, "resposta": "devolvida"})
             return JSONResponse({"resposta": "devolvida", "demanda": _cartao(d)})
         if resposta != "aprovada":
@@ -562,18 +568,18 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
     except Exception:
         conf_db.reabrir(codigo)
         raise
-    eventos.registrar(d.id, "confirmacao.respondida", ATOR, {"tipo_confirmacao": conf.tipo, "resposta": "aprovada"})
+    eventos.registrar(d.id, "confirmacao.respondida", quem, {"tipo_confirmacao": conf.tipo, "resposta": "aprovada"})
     aviso = None
     if d.phase == Phase.INTAKE:
         try:
-            svc.transition(d.id, Phase.SPIKE, actor=ATOR, reason="triagem aprovada pelo link")  # grava fase.mudou
+            svc.transition(d.id, Phase.SPIKE, actor=quem, reason="triagem aprovada pelo link")  # grava fase.mudou
         except (InvalidTransitionError, MissingArtefactError, DocsRegistryError) as exc:
             # a aprovação vale; a mudança de fase fica para o quadro, com o que falta à vista
             aviso = f"triagem aprovada, mas a demanda ficou em Entrada: {exc}"
     return JSONResponse({"resposta": "aprovada", "demanda": _detalhe(svc, svc.get_demand(d.id)), "aviso": aviso})
 
 
-def _responder_acao(conf_db, conf, codigo: str, resposta, corpo) -> JSONResponse:
+def _responder_acao(conf_db, conf, codigo: str, resposta, corpo, quem: str) -> JSONResponse:
     """Ok (ou não) para uma ação; com execução, a resposta religa ou encerra a execução parada."""
     if resposta not in ("aprovada", "recusada"):
         return JSONResponse({"erro": "resposta deve ser aprovada ou recusada"}, status_code=400)
@@ -582,14 +588,14 @@ def _responder_acao(conf_db, conf, codigo: str, resposta, corpo) -> JSONResponse
         if conf.execucao_id is None:
             conf_db.responder(codigo, resposta, _motivo(corpo, False), _agora())
         else:  # resposta e mudança da execução numa transação só
-            estado = motor.responder(settings.demands_db, conf.execucao_id, resposta, ATOR, _agora(),
+            estado = motor.responder(settings.demands_db, conf.execucao_id, resposta, quem, _agora(),
                                      codigo=codigo, motivo=_motivo(corpo, False)).estado.value
     except CodigoVencido:
         return JSONResponse({"erro": VENCIDO}, status_code=410)
     except TransicaoInvalida:
         return JSONResponse({"erro": "esta ação já foi resolvida por outro caminho"}, status_code=410)
     if conf.demanda:
-        Eventos(settings.demands_db).registrar(conf.demanda, "confirmacao.respondida", ATOR,
+        Eventos(settings.demands_db).registrar(conf.demanda, "confirmacao.respondida", quem,
                                                {"tipo_confirmacao": "acao", "resposta": resposta})
     return JSONResponse({"resposta": resposta, "descricao": conf.descricao, "execucao": estado})
 
@@ -625,7 +631,7 @@ async def responder_execucao(request: Request) -> JSONResponse:
     if not isinstance(passo, str) or not passo:
         return JSONResponse({"erro": "diga qual parada você está respondendo"}, status_code=400)
     try:
-        motor.responder(settings.demands_db, eid, resposta, ATOR, _agora(), motivo=_motivo(corpo, False),
+        motor.responder(settings.demands_db, eid, resposta, ator(request), _agora(), motivo=_motivo(corpo, False),
                         passo_esperado=passo)
     except KeyError:
         return JSONResponse({"erro": "execução não encontrada"}, status_code=404)

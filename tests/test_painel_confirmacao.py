@@ -63,9 +63,9 @@ class PainelConfirmacaoTests(unittest.TestCase):
         self.assertEqual(d.phase, Phase.SPIKE)
         triagem = d.artefacts["triagem"]
         self.assertEqual((triagem["trilha"], triagem["aprovada_por"]), ("operacional", "mantenedor"))
-        self.assertEqual(d.agent_history[-1]["agent_id"], "painel:hugo")
+        self.assertEqual(d.agent_history[-1]["agent_id"], "painel:mantenedor:local@exemplo.test")
         tipos = [(e.tipo, e.quem) for e in Eventos(self.banco).pendentes("teste")]
-        self.assertEqual(tipos, [("confirmacao.respondida", "painel:hugo"), ("fase.mudou", "painel:hugo")])
+        self.assertEqual(tipos, [("confirmacao.respondida", "painel:mantenedor:local@exemplo.test"), ("fase.mudou", "painel:mantenedor:local@exemplo.test")])
 
     def test_trocar_trilha_na_aprovacao(self):
         r = self._responder({"resposta": "aprovada", "trilha": "leve"})
