@@ -3,6 +3,7 @@ import os
 import re
 import json
 import math
+import socket
 import sqlite3
 from pathlib import Path
 
@@ -1654,6 +1655,9 @@ def _pedir_sessao(pedido, ao_receber=None):
     """Manda o pedido ao lançador e devolve o código de saída; `ao_receber(resposta)` vê cada linha antes do fim."""
     caminho = Path(os.environ.get("HUGGSOS_LANCADOR_SOCK", "/run/huggsos/lancador.sock"))
     volta, fim = None, None
+    if not hasattr(socket, "AF_UNIX"):  # Windows sem socket Unix
+        click.echo("Erro: lançador não está rodando", err=True)
+        return 1
     try:
         for resposta in lancador_cliente.pedir(caminho, pedido):
             if "erro" in resposta:
@@ -1663,15 +1667,15 @@ def _pedir_sessao(pedido, ao_receber=None):
             if "fim" in resposta:
                 break
             if resposta.get("tipo") == "limite_uso":
-                volta = resposta["dados"].get("volta")
+                volta = (resposta.get("dados") or {}).get("volta")
             elif resposta.get("tipo") == "fim":
-                fim = resposta["dados"]
+                fim = resposta.get("dados") or {}
             if ao_receber:
                 ao_receber(resposta)
     except lancador_cliente.RespostaIncompleta:
         click.echo("Erro: o lançador fechou a conexão sem terminar a resposta", err=True)
         return 1
-    except (OSError, AttributeError):  # AttributeError: Windows sem AF_UNIX
+    except OSError:
         click.echo("Erro: lançador não está rodando", err=True)
         return 1
     if volta is not None:
@@ -1703,7 +1707,7 @@ def sessao_enviar(id, texto):
     """Envia TEXTO à sessão e imprime a resposta à medida que chega."""
     raise SystemExit(_pedir_sessao(
         {"pedido": "mensagem", "sessao": id, "texto": texto},
-        lambda r: click.echo(r["dados"]["texto"]) if r.get("tipo") == "texto" else None))
+        lambda r: click.echo((r.get("dados") or {}).get("texto", "")) if r.get("tipo") == "texto" else None))
 
 
 @sessao_grupo.command("interromper")

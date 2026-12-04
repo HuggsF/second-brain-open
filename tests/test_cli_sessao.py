@@ -7,6 +7,12 @@ import cli as cli_mod
 from core.sessoes_claude import cliente
 
 
+@pytest.fixture(autouse=True)
+def _com_af_unix(monkeypatch):
+    # no Windows o socket Unix pode faltar; `pedir` é falso nestes testes
+    monkeypatch.setattr(cli_mod.socket, "AF_UNIX", 1, raising=False)
+
+
 def _falso(monkeypatch, respostas, capturado=None):
     def pedir(caminho, pedido):
         if capturado is not None:
@@ -91,3 +97,30 @@ def test_sem_lancador_mensagem_clara(monkeypatch, tmp_path):
     monkeypatch.setenv("HUGGSOS_LANCADOR_SOCK", str(tmp_path / "nao-existe.sock"))
     r = _rodar("abrir")
     assert r.exit_code == 1 and "lançador não está rodando" in r.output
+
+
+def test_sem_af_unix_diz_que_lancador_nao_roda(monkeypatch):
+    monkeypatch.delattr(cli_mod.socket, "AF_UNIX", raising=False)
+    r = _rodar("abrir")
+    assert r.exit_code == 1 and "lançador não está rodando" in r.output
+
+
+def test_attribute_error_de_bug_nao_vira_lancador_parado(monkeypatch):
+    def pedir(caminho, pedido):
+        raise AttributeError("bug")
+        yield
+    monkeypatch.setattr(cliente, "pedir", pedir)
+    r = _rodar("abrir")
+    assert "lançador não está rodando" not in r.output
+    assert r.exit_code != 0 and isinstance(r.exception, AttributeError)
+
+
+def test_evento_malformado_e_ignorado_no_enviar(monkeypatch):
+    _falso(monkeypatch, [
+        {"tipo": "texto", "dados": None},
+        {"tipo": "limite_uso", "dados": None},
+        {"tipo": "texto", "dados": {"texto": "ok"}},
+        {"fim": True},
+    ])
+    r = _rodar("enviar", "s1", "oi")
+    assert "ok" in r.output and r.exit_code == 0
