@@ -4,6 +4,14 @@ import { DuasColunas, Leitor, NOMES_DESTINO, Titulo, dataCurta } from "./comum.t
 
 interface Proposta { caminho: string; titulo: string; origem: string; coletado_em: string }
 
+// Por que a proposta está aqui, dito pela origem que a gravou.
+function motivo(origem: string): string {
+  if (origem === "coletor") {
+    return "O detector de recorrência viu este assunto em 3 dias diferentes dos últimos 14, nas suas mensagens do Telegram e nos commits. Ele pergunta se vale guardar; recusar também ensina: a taxa de aprovação mede se o detector serve.";
+  }
+  return `Um agente (${origem}) propôs esta nota. Nada entra no vault sem a sua decisão.`;
+}
+
 export function Caixa() {
   const [destinos, setDestinos] = useState<string[]>(Object.keys(NOMES_DESTINO));
   const [itens, setItens] = useState<Proposta[] | null>(null);
@@ -47,7 +55,7 @@ export function Caixa() {
     corpo = (
       <div className="cartao max-w-xl">
         <h2 className="font-titulo text-xl font-bold">Nada esperando você.</h2>
-        <p className="mt-2 text-grafite">Quando um agente ou um coletor propuser uma nota, ela aparece aqui para você aprovar ou recusar.</p>
+        <p className="mt-2 text-grafite">Aqui chegam as notas que os coletores e os agentes propõem. Nada entra no vault sem passar por você: aprovar guarda a nota, recusar arquiva sem apagar.</p>
       </div>
     );
   } else {
@@ -72,6 +80,7 @@ export function Caixa() {
             <Leitor caminho={aberta}>
               {atual && (
                 <div className="mb-4 space-y-3 border-b border-linha pb-4">
+                  <p className="text-sm text-grafite"><span className="font-semibold text-tinta">Por que está aqui: </span>{motivo(atual.origem)}</p>
                   <fieldset className="flex flex-wrap items-center gap-2">
                     <legend className="meta mb-1">Guardar em</legend>
                     {destinos.map((d) => (
@@ -85,6 +94,10 @@ export function Caixa() {
                     <button className="btn-aprovar" disabled={ocupado} onClick={() => decidir("aprovar")}>Aprovar em {NOMES_DESTINO[destino] || destino}</button>
                     <button className="btn-recusar" disabled={ocupado} onClick={() => decidir("recusar")}>Recusar</button>
                   </div>
+                  <p className="meta">
+                    Aprovar move a nota para {NOMES_DESTINO[destino] || destino}: ela passa a valer no vault e aparece em Notas e na busca.
+                    Recusar guarda em <code>inbox/_recusadas</code>, fora da busca; nada é apagado.
+                  </p>
                   {erro && <p className="aviso">{erro}</p>}
                 </div>
               )}
