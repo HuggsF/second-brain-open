@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "./api.js";
-import { NOMES_ESTADO, resumoDaVolta } from "./execucoes.js";
+import { api } from "./api/cliente.ts";
+import { NOMES_ESTADO, resumoDaVolta } from "./execucoes.ts";
 
 // Aba Execuções: o que o agente está fazendo, onde parou e o ok que espera.
 export function Execucoes() {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "./api.js";
+import { api } from "./api/cliente.ts";
 import { Nota } from "./Nota.jsx";
 import { Projetos } from "./Projetos.jsx";
 import { Execucoes } from "./Execucoes.jsx";

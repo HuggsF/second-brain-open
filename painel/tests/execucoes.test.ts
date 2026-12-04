@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NOMES_ESTADO, resumoDaVolta } from "../src/execucoes.js";
+import { NOMES_ESTADO, resumoDaVolta } from "../src/execucoes.ts";
 
 test("resumo da volta que usou ferramenta", () => {
   const linha = resumoDaVolta({ pensamento: "preciso buscar", acao: "usar", ferramenta: "buscar",

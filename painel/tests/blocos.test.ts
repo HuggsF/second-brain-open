@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blocos } from "../src/blocos.js";
+import { blocos } from "../src/blocos.ts";
 
 test("títulos, parágrafos, listas e citações viram blocos", () => {
   const texto = "# Dia\n\nPrimeira linha\ncontinua.\n\n- um\n- dois\n\n> citado\n> junto\n\n## Seção";

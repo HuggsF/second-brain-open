@@ -1,8 +1,8 @@
 // Converte o Markdown simples das notas em blocos de dados. O React mostra tudo como texto:
 // nenhuma marcação de uma nota (que pode ter vindo de um agente) chega ao DOM como HTML.
-export function blocos(texto) {
-  const saida = [];
-  let atual = null;
+export function blocos(texto: unknown) {
+  const saida: any[] = [];
+  let atual: any = null;
   const fechar = () => {
     if (atual) saida.push(atual);
     atual = null;

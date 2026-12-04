@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api } from "./api.js";
+import { api } from "./api/cliente.ts";
 import { Caminho } from "./Projetos.jsx";
-import { NOMES_FASE, TRILHAS } from "./quadro.js";
+import { NOMES_FASE, TRILHAS } from "./quadro.ts";
 
 const PERGUNTAS = [
   ["t1", "Muda uma regra de negócio?"],

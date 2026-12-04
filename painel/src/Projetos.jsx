@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api.js";
+import { api } from "./api/cliente.ts";
 import { Nota } from "./Nota.jsx";
-import { NOMES_FASE, NOMES_SITUACAO, TRILHAS, barraDeFases, itensDoPasso, montarQuadro, rotuloDias, textoDaRecusa } from "./quadro.js";
+import { NOMES_FASE, NOMES_SITUACAO, TRILHAS, barraDeFases, itensDoPasso, montarQuadro, rotuloDias, textoDaRecusa } from "./quadro.ts";
 
 const SELO = { green: "em dia", yellow: "parada há alguns dias", red: "parada há muito tempo" };
 const ACOES = {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barraDeFases, itensDoPasso, montarQuadro, rotuloDias, textoDaRecusa } from "../src/quadro.js";
+import { barraDeFases, itensDoPasso, montarQuadro, rotuloDias, textoDaRecusa } from "../src/quadro.ts";
 
 test("passo do caminho: feito, falta, nada a cumprir e definido na triagem", () => {
   assert.deepEqual(itensDoPasso({ estado: "adiante", exige: null, falta: [] }), { frase: "definido na triagem", itens: [] });
@@ -49,7 +49,7 @@ test("recusa do portão lista o que falta; outra recusa usa a mensagem da API", 
 });
 
 test("código da página de confirmação só no formato emitido", async () => {
-  const { codigoDaUrl } = await import("../src/quadro.js");
+  const { codigoDaUrl } = await import("../src/quadro.ts");
   const bom = "Ab_-".repeat(10) + "xyz";
   assert.equal(codigoDaUrl(`/confirmar/${bom}`), bom);
   assert.equal(codigoDaUrl(`/confirmar/${bom}/`), bom);

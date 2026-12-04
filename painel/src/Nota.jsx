@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { blocos } from "./blocos.js";
+import { blocos } from "./blocos.ts";
 
 // Markdown como blocos de dados: nada do texto chega ao DOM como HTML.
 export function Nota({ texto }) {

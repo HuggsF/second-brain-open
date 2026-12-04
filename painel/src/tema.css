@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+/* Tokens do HuggsOS (papel frio, tinta azul-marinho, carimbo violeta). Piso tipográfico: 11 px. */
+@theme {
+  --color-papel: #e6e9ef;
+  --color-folha: #f8f9fb;
+  --color-tinta: #18203a;
+  --color-grafite: #586075;
+  --color-linha: #c6ccd8;
+  --color-carimbo: #4b2fd1;
+  --color-carimbo-claro: #ece8ff;
+  --color-marca: #ffe14d;
+  --color-alerta: #a3261c;
+  --font-titulo: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, sans-serif;
+  --font-texto: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --spacing-trilho: 15rem;
+  --spacing-trilho-fechado: 4.25rem;
+}
