@@ -138,9 +138,11 @@ def test_item_pronto_vira_um_pedido_citado_no_digest(svc):
 
 def test_itens_do_lote_que_falharam_aparecem(svc):
     for dem, estado, res in (("DEM-801", "falhou", "$ git fetch\nfatal: sem rede"),
-                             ("DEM-802", "conflito", "$ git merge\nCONFLICT a.txt"), ("DEM-803", "mergeado", "ok")):
+                             ("DEM-802", "conflito", "$ git merge\nCONFLICT a.txt"), ("DEM-803", "mergeado", "ok"),
+                             ("DEM-804", "deploy_falhou", "deploy: erro")):
         _sql(svc, "INSERT INTO lote (demanda, branch, estado, quando, resultado) VALUES (?, ?, ?, ?, ?)",
              (dem, f"demanda/{dem}", estado, AGORA.isoformat(), res))
     linhas = digest.precisa_de_voce(svc.db_path, svc)
     assert "DEM-801: lote falhou: fatal: sem rede" in linhas and "DEM-802: lote conflito: CONFLICT a.txt" in linhas
+    assert "DEM-804: lote deploy_falhou: deploy: erro" in linhas
     assert not any("DEM-803" in l for l in linhas)

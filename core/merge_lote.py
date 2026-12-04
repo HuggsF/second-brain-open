@@ -142,7 +142,7 @@ def aplicar_aprovado(db_path: Path, demanda_id: str, agora: datetime, *, repo: P
     elif passo(list(comando_testes), TIMEOUT_TESTES) and passo(["git", "push", "origin", principal]):
         estado = "mergeado"
         if deploy:
-            estado = "publicado" if passo(list(deploy), TIMEOUT_TESTES) else "falhou"
+            estado = "publicado" if passo(list(deploy), TIMEOUT_TESTES) else "deploy_falhou"  # já publicado no origin
     _gravar(db_path, demanda_id, estado, "\n".join(log), agora)
     return estado
 

@@ -256,3 +256,10 @@ def test_outro_processo_com_a_trava_do_lote_sai_sem_fazer_nada(db, repo):
         r = merge_lote.aplicar_aprovadas(db, AGORA, repo=repo, principal="main", deploy=None, comando_testes=SUITE,
                                          relatar=avisos.append)
     assert r == {} and _estado(db, "DEM-001")[0] == "pronto" and any("outro processo" in a for a in avisos)
+
+
+def test_deploy_que_falha_depois_do_push_tem_estado_proprio(db, repo, tmp_path):
+    _item(db, repo, "DEM-001")
+    _responder(db, merge_lote.pedir(db, AGORA)["DEM-001"])
+    assert _aplicar(db, repo, [PY, "-c", "raise SystemExit(1)"]) == {"DEM-001": "deploy_falhou"}
+    assert "Merge branch 'demanda/DEM-001'" in git(tmp_path / "remoto.git", "log", "-1", "--format=%s", "main")
