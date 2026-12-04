@@ -11,11 +11,15 @@ export interface Enriquecimento {
 export interface Demanda { id: string; titulo: string; fase: string; projeto: string; status: string; meta?: Enriquecimento }
 export interface Nota { caminho: string; titulo: string; corpo: string; meta?: Enriquecimento }
 export interface Execucao { id: string; demanda: string; etapa: string; estado: string; meta?: Enriquecimento }
-export interface Chamado { id: string; fornecedor: string; titulo: string; estado: string; demanda?: string; meta?: Enriquecimento }
-export interface Artefato {
-  id: string; sha256: string; mime: string; tamanho: number; nome: string;
-  vinculos: Array<{ tipo: "chamado" | "demanda"; id: string }>; meta?: Enriquecimento;
+export type EstadoChamado = "aberto" | "em_andamento" | "resolvido" | "fechado";
+export interface Chamado {
+  id: string; fornecedor: string; titulo: string; estado: EstadoChamado; projeto: string; demanda: string;
+  criado: string; atualizado: string; quem: string;
 }
+export interface EventoChamado { tipo: "criado" | "estado" | "comentario" | "artefato"; texto: string; quando: string; quem: string }
+export interface ChamadoDetalhe extends Chamado { eventos: EventoChamado[]; artefatos: Artefato[] }
+export interface Artefato { sha256: string; mime: string; tamanho: number; nome: string; criado: string; quem: string }
+export type TipoDoAlvo = "chamado" | "demanda";
 
 // Respostas de /api/custo, /api/saude, /api/atuando e /api/pendencias (backend/painel_api.py).
 export interface PontoDeCusto { dia: string; gasto: number }

@@ -1,4 +1,4 @@
-import type { Atuando, Custo, Eu, Pendencia, Saude } from "./tipos.ts";
+import type { Artefato, Atuando, Chamado, ChamadoDetalhe, Custo, Eu, Pendencia, Saude, TipoDoAlvo } from "./tipos.ts";
 
 export interface ErroDaApi extends Error { dados: Record<string, unknown>; status: number }
 
@@ -49,20 +49,21 @@ export const api = {
   atuando: () => pedir<Atuando>("/api/atuando"),
   pendencias: () => pedir<{ pendencias: Pendencia[] }>("/api/pendencias"),
   chat: (pergunta: string, demanda?: string) => postar("/api/chat", { pergunta, demanda }),
-  chamados: () => pedir("/api/chamados"),
-  chamado: (id: string) => pedir(chamado(id)),
-  criarChamado: (titulo: string, projeto = "") => postar("/api/chamados", { titulo, projeto }),
-  estadoChamado: (id: string, estado: string) => postar(`${chamado(id)}/estado`, { estado }),
+  chamados: () => pedir<{ chamados: Chamado[] }>("/api/chamados"),
+  fornecedores: () => pedir<{ fornecedores: string[] }>("/api/fornecedores"),
+  chamado: (id: string) => pedir<ChamadoDetalhe>(chamado(id)),
+  criarChamado: (titulo: string, projeto = "") => postar<Chamado>("/api/chamados", { titulo, projeto }),
+  estadoChamado: (id: string, estado: string) => postar<Chamado>(`${chamado(id)}/estado`, { estado }),
   comentar: (id: string, texto: string) => postar(`${chamado(id)}/comentario`, { texto }),
-  ingerir: (id: string) => postar(`${chamado(id)}/ingerir`, {}),
-  artefatos: (tipo: "chamado" | "demanda", alvo: string) => pedir(`/api/artefatos?tipo=${enc(tipo)}&alvo=${enc(alvo)}`),
+  ingerir: (id: string) => postar<Chamado>(`${chamado(id)}/ingerir`, {}),
+  artefatos: (tipo: TipoDoAlvo, alvo: string) => pedir<{ artefatos: Artefato[] }>(`/api/artefatos?tipo=${enc(tipo)}&alvo=${enc(alvo)}`),
   // multipart: o navegador define o Content-Type com o limite; o servidor confere o tipo pela assinatura
-  enviarArtefato: (arquivo: File, tipo: "chamado" | "demanda", alvo: string) => {
+  enviarArtefato: (arquivo: File, tipo: TipoDoAlvo, alvo: string) => {
     const form = new FormData();
     form.set("arquivo", arquivo);
     form.set("tipo", tipo);
     form.set("alvo", alvo);
-    return pedir("/api/artefatos", { method: "POST", body: form });
+    return pedir<Artefato>("/api/artefatos", { method: "POST", body: form });
   },
   urlArtefato: (sha: string) => `/api/artefatos/${enc(sha)}`,
 };

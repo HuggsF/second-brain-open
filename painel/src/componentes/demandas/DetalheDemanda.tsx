@@ -4,7 +4,7 @@ import { api } from "../../api/cliente.ts";
 import type { ErroDaApi } from "../../api/cliente.ts";
 import { NOMES_FASE, TRILHAS, descreverMeta, itensDoPasso, rotuloDias, textoDaRecusa } from "../../quadro.ts";
 import { Markdown } from "../../telas/comum.tsx";
-import { ArtefatosDoAlvo } from "../artefatos/ArtefatosDoAlvo.tsx";
+import { Galeria } from "../artefatos/Galeria.tsx";
 
 const ACOES: Record<string, { rotulo: string; carimbo: string }> = {
   bloquear: { rotulo: "Bloquear", carimbo: "Bloqueada" },
@@ -154,7 +154,7 @@ export function DetalheDemanda({ id, aoMudar, aoFechar, comLink }: Props) {
           {recusa.itens.length > 0 && <ul className="list-disc pl-6">{recusa.itens.map((i: string) => <li key={i}>{i}</li>)}</ul>}
         </div>
       )}
-      <ArtefatosDoAlvo tipo="demanda" alvo={d.id} />
+      <Galeria tipo="demanda" alvo={d.id} />
     </article>
   );
 }
