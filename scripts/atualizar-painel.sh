@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Instala ou atualiza o painel HuggsOS na VPS e confere o resultado.
 #
-#   sudo bash atualizar-painel.sh [--ramo feat/projetos-huggsos] [--dist /home/hugo/painel-dist.tgz]
+#   sudo bash atualizar-painel.sh [--ramo main] [--dist /home/hugo/painel-dist.tgz]
 #
 # Roda como root. Tudo do app roda como o usuário `cerebro` (sem login). Nada escuta em rede: o painel
 # usa o socket Unix /run/huggsos/painel.sock, numa pasta 0750 do cerebro; o cérebro segue em 127.0.0.1.
-# Sem Node >= 22 na VPS, passe --dist com o front já compilado (tar.gz da pasta painel/dist).
+# A VPS não tem Node: o front vem compilado pelo CI (release painel-<árvore de painel/> do GitHub), conferido
+# pelo sha256. --dist troca isso por um tar.gz local da pasta painel/dist.
 set -euo pipefail
 
-RAMO="feat/projetos-huggsos"
+RAMO="main"
 DIST=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -60,9 +61,19 @@ fi
 
 echo "== 2. dependências e front"
 como "$VENV/bin/pip" install --quiet -r "$APP/requirements.txt"
-if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ]; then
-  (cd "$APP/painel" && como npm ci --no-audit --no-fund && como npm run build)
-elif [ -n "$DIST" ]; then
+if [ -z "$DIST" ]; then
+  arvore=$(como git -C "$APP" rev-parse HEAD:painel)
+  repo=$(como git -C "$APP" remote get-url origin | sed -E 's#\.git$##; s#^git@github.com:#https://github.com/#')
+  baixa=$(mktemp -d)
+  trap 'rm -rf "$baixa"' EXIT
+  for f in painel-dist.tgz painel-dist.tgz.sha256; do
+    curl -fsSL --proto '=https' -o "$baixa/$f" "$repo/releases/download/painel-$arvore/$f"       || { echo "o CI ainda não publicou o front de painel-$arvore; espere o job terminar" >&2; exit 1; }
+  done
+  (cd "$baixa" && sha256sum -c --quiet painel-dist.tgz.sha256) || { echo "sha256 do front não confere" >&2; exit 1; }
+  DIST="$baixa/painel-dist.tgz"
+  echo "front do CI: painel-$arvore"
+fi
+if [ -n "$DIST" ]; then
   como rm -rf "$APP/painel/dist.novo"
   como mkdir -p "$APP/painel/dist.novo"
   tar -xzf "$DIST" -C "$APP/painel/dist.novo" --no-same-owner
@@ -70,8 +81,6 @@ elif [ -n "$DIST" ]; then
   como rm -rf "$APP/painel/dist"
   como mv "$APP/painel/dist.novo" "$APP/painel/dist"
   [ -f "$APP/painel/dist/index.html" ] || { echo "o --dist não tem index.html na raiz" >&2; exit 1; }
-else
-  echo "sem Node >= 22 e sem --dist: compile o front fora e passe --dist" >&2; exit 1
 fi
 
 echo "== 3. fichas e banco fora do repositório (ADR-009)"
