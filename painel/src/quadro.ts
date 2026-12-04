@@ -80,3 +80,34 @@ export function codigoDaUrl(caminho: string | null | undefined) {
   const achado = /^\/confirmar\/([A-Za-z0-9_-]{20,64})\/?$/.exec(caminho || "");
   return achado ? achado[1] : null;
 }
+
+export function totalDeCartoes(fases: Record<string, any[]> = {}) {
+  return Object.values(fases).reduce((s, l) => s + l.length, 0);
+}
+
+// Filtro do quadro por texto no id ou no título; texto vazio devolve o mesmo objeto.
+export function filtrarFases(fases: Record<string, any[]>, texto: string) {
+  const t = texto.trim().toLowerCase();
+  if (!t) return fases;
+  return Object.fromEntries(Object.entries(fases).map(([f, l]) => [
+    f, l.filter((c) => `${c.id} ${c.titulo}`.toLowerCase().includes(t)),
+  ]));
+}
+
+// O `meta` é só para mostrar: nulo não gera bloco.
+export function descreverMeta(meta: any) {
+  if (!meta?.origem) return null;
+  const { tipo, nome, lote } = meta.origem;
+  return {
+    origem: `${tipo}: ${nome}${lote ? ` (lote ${lote})` : ""}`,
+    rotulos: (meta.rotulos ?? []) as string[],
+    conteudo: ((meta.conteudo ?? []) as any[]).map((c) => ({ modalidade: c.modalidade, ref: c.ref, legenda: c.legenda })),
+  };
+}
+
+export function tamanhoLegivel(bytes: unknown) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  const [v, u] = n < 1024 * 1024 ? [n / 1024, "KB"] : [n / 1024 / 1024, "MB"];
+  return `${v.toFixed(1).replace(".", ",")} ${u}`;
+}

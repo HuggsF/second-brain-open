@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api/cliente.ts";
 import type { ErroDaApi } from "../api/cliente.ts";
 import { NOMES_FASE, TRILHAS } from "../quadro.ts";
-import { Caminho } from "./Projeto.tsx";
+import { Caminho } from "../componentes/demandas/DetalheDemanda.tsx";
 
 const PERGUNTAS = [
   ["t1", "Muda uma regra de negócio?"],

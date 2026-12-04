@@ -35,7 +35,7 @@ export const api = {
   recusar: (caminho: string) => postar("/api/propostas/recusar", { caminho }),
   projetos: () => pedir("/api/projetos"),
   projeto: (slug: string) => pedir(`/api/projetos/${enc(slug)}`),
-  demandas: (projeto: string) => pedir(`/api/demandas?projeto=${enc(projeto)}`),
+  demandas: (projeto?: string) => pedir(projeto ? `/api/demandas?projeto=${enc(projeto)}` : "/api/demandas"),
   demanda: (id: string) => pedir(demanda(id)),
   mudarFase: (id: string, fase: string, motivo?: string) => postar(`${demanda(id)}/fase`, { fase, motivo }),
   acao: (id: string, acao: string, motivo?: string) => postar(`${demanda(id)}/${acao}`, { motivo }),

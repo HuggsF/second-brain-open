@@ -57,3 +57,39 @@ test("código da página de confirmação só no formato emitido", async () => {
     assert.equal(codigoDaUrl(ruim), null, ruim);
   }
 });
+
+test("quadro de todos os projetos: fases desconhecidas ficam de fora e contagens somam", async () => {
+  const { totalDeCartoes } = await import("../src/quadro.ts");
+  const fases = { intake: [{ id: "A" }], dev: [{ id: "B" }, { id: "C" }], blocked: [{ id: "D" }], estranha: [{ id: "E" }] };
+  const q = montarQuadro(fases);
+  assert.equal(q.colunas.concat(q.faixa).flatMap((c) => c.cartoes).length, 4);
+  assert.equal(totalDeCartoes(fases), 5);
+  assert.equal(totalDeCartoes(undefined), 0);
+});
+
+test("filtro do quadro por texto no id ou no título, sem perder as fases", async () => {
+  const { filtrarFases } = await import("../src/quadro.ts");
+  const fases = { intake: [{ id: "DEM-001", titulo: "Corrigir etiqueta" }], dev: [{ id: "DEM-002", titulo: "Relatório" }] };
+  assert.deepEqual(filtrarFases(fases, "ETIQ"), { intake: fases.intake, dev: [] });
+  assert.deepEqual(filtrarFases(fases, "dem-002"), { intake: [], dev: fases.dev });
+  assert.equal(filtrarFases(fases, "  "), fases);
+});
+
+test("meta: nula não mostra bloco; preenchida vira origem, rótulos e conteúdo", async () => {
+  const { descreverMeta } = await import("../src/quadro.ts");
+  assert.equal(descreverMeta(null), null);
+  assert.equal(descreverMeta(undefined), null);
+  assert.deepEqual(
+    descreverMeta({ origem: { tipo: "skill", nome: "triador", lote: "L1" }, conteudo: [{ modalidade: "texto", ref: "nota", mime: "text/plain", legenda: "resumo" }], rotulos: ["a"] }),
+    { origem: "skill: triador (lote L1)", rotulos: ["a"], conteudo: [{ modalidade: "texto", ref: "nota", legenda: "resumo" }] },
+  );
+  assert.deepEqual(descreverMeta({ origem: { tipo: "pessoa", nome: "x" } }), { origem: "pessoa: x", rotulos: [], conteudo: [] });
+});
+
+test("tamanho de arquivo em texto curto", async () => {
+  const { tamanhoLegivel } = await import("../src/quadro.ts");
+  assert.equal(tamanhoLegivel(512), "512 B");
+  assert.equal(tamanhoLegivel(2048), "2,0 KB");
+  assert.equal(tamanhoLegivel(5 * 1024 * 1024), "5,0 MB");
+  assert.equal(tamanhoLegivel(undefined), "0 B");
+});

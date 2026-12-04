@@ -9,15 +9,17 @@ import { Notas } from "./telas/Notas.tsx";
 import { Busca } from "./telas/Busca.tsx";
 import { Projetos } from "./telas/Projetos.tsx";
 import { Projeto } from "./telas/Projeto.tsx";
+import { Demandas } from "./telas/Demandas.tsx";
+import { Demanda } from "./telas/Demanda.tsx";
 import { Execucoes } from "./telas/Execucoes.tsx";
 
 const TELAS: Partial<Record<Tela, () => React.JSX.Element>> = {
-  inicio: Inicio, caixa: Caixa, notas: Notas, busca: Busca, projetos: Projetos, projeto: Projeto, execucoes: Execucoes,
+  inicio: Inicio, caixa: Caixa, notas: Notas, busca: Busca, projetos: Projetos, projeto: Projeto, demandas: Demandas, demanda: Demanda, execucoes: Execucoes,
 };
 
 // Telas ainda não portadas ficam como texto simples; sem dados de mentira.
 const NOMES: Partial<Record<Tela, string>> = {
-  demandas: "Demandas", demanda: "Demanda", atuando: "Atuando", custo: "Custo", chamados: "Chamados", chamado: "Chamado", artefatos: "Artefatos",
+  atuando: "Atuando", custo: "Custo", chamados: "Chamados", chamado: "Chamado", artefatos: "Artefatos",
 };
 
 function TelaAtual() {
