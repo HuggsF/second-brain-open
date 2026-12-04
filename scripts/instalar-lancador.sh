@@ -27,6 +27,7 @@ echo "== 1. pacotes"
 precisa=""
 command -v podman >/dev/null 2>&1 || precisa="$precisa podman"
 command -v newuidmap >/dev/null 2>&1 || precisa="$precisa uidmap"
+dpkg -s dbus-user-session >/dev/null 2>&1 || precisa="$precisa dbus-user-session"  # o bus do usuário que o podman usa
 if [ -n "$precisa" ]; then
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $precisa

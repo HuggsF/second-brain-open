@@ -68,3 +68,7 @@ def test_subuid_sem_faixa_fixa():
 
 def test_unidade_umask_0077():
     assert "UMask=0077" in SCRIPT and "UMask=0007" not in SCRIPT
+
+
+def test_script_instala_dbus_user_session():
+    assert 'dpkg -s dbus-user-session >/dev/null 2>&1 || precisa="$precisa dbus-user-session"' in SCRIPT
