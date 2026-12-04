@@ -43,6 +43,9 @@ MAX_NOTA = 200_000
 WEB_DIR = Path(__file__).resolve().parent.parent / "painel" / "dist"
 
 
+so_mantenedor = acesso.exige("mantenedor")
+
+
 def sincronizar_indice() -> None:
     """Atualiza o índice de busca depois de mexer no vault. Falha aqui não desfaz a aprovação."""
     try:
@@ -85,6 +88,7 @@ def _notas(vault: Path):
         yield caminho, relativo
 
 
+@so_mantenedor
 async def estado(request: Request) -> JSONResponse:
     vault = settings.vault_dir
     notas = sum(1 for _ in _notas(vault)) if vault.is_dir() else 0
@@ -95,10 +99,12 @@ async def estado(request: Request) -> JSONResponse:
     })
 
 
+@so_mantenedor
 async def propostas(request: Request) -> JSONResponse:
     return JSONResponse({"propostas": inbox.listar(settings.vault_dir)})
 
 
+@so_mantenedor
 async def nota(request: Request) -> JSONResponse:
     caminho = request.query_params.get("caminho", "")
     try:
@@ -112,6 +118,7 @@ async def nota(request: Request) -> JSONResponse:
                          "frente": frente, "corpo": corpo})
 
 
+@so_mantenedor
 async def recentes(request: Request) -> JSONResponse:
     vault = settings.vault_dir
     itens = []
@@ -126,6 +133,7 @@ async def recentes(request: Request) -> JSONResponse:
     return JSONResponse({"notas": itens[:30]})
 
 
+@so_mantenedor
 async def busca(request: Request) -> JSONResponse:
     pergunta = (request.query_params.get("q") or "").strip()
     if not pergunta or len(pergunta) > 300:
@@ -156,6 +164,7 @@ async def _json(request: Request) -> Optional[Dict[str, Any]]:
     return corpo if isinstance(corpo, dict) else {}
 
 
+@so_mantenedor
 async def aprovar(request: Request) -> JSONResponse:
     corpo = await _json(request)
     if corpo is None:
@@ -168,6 +177,7 @@ async def aprovar(request: Request) -> JSONResponse:
     return JSONResponse({"caminho": destino.relative_to(settings.vault_dir).as_posix()})
 
 
+@so_mantenedor
 async def recusar(request: Request) -> JSONResponse:
     corpo = await _json(request)
     if corpo is None:
@@ -285,6 +295,19 @@ def _pasta_da_ficha(slug: str) -> Optional[Path]:
     return pasta
 
 
+def _ficha_dados(slug: Optional[str]) -> Optional[dict]:
+    pasta = _pasta_da_ficha(slug or "")
+    return _campos(pasta / "ficha.md")[0] if pasta else None
+
+
+def _ve(request: Request, d: Optional[Demand]) -> bool:
+    """Demanda existe e o papel vê o projeto dela; quem não vê recebe o mesmo 404 de inexistente."""
+    if d is None:
+        return False
+    projeto = _projeto_da_demanda(d)
+    return acesso.ve_demanda(request.state.identidade, projeto, _ficha_dados(projeto))
+
+
 def _campos(arquivo: Path) -> tuple:
     dados, corpo, _ = ficha_core._ler(arquivo)
     return (dados or {}), corpo[:MAX_SECAO]
@@ -315,8 +338,10 @@ async def projetos(request: Request) -> JSONResponse:
     demandas_ = _todas_demandas()
     itens = []
     for pasta in _fichas():
-        resultado = ficha_core.validar(pasta, settings.base_dir)
         dados, _ = _campos(pasta / "ficha.md")
+        if not acesso.ve_projeto(request.state.identidade, dados):
+            continue
+        resultado = ficha_core.validar(pasta, settings.base_dir)
         auditorias = _auditorias_da(pasta)
         fases = {f.value: 0 for f in Phase}
         for d in demandas_:
@@ -331,10 +356,10 @@ async def projetos(request: Request) -> JSONResponse:
 
 async def projeto(request: Request) -> JSONResponse:
     pasta = _pasta_da_ficha(request.path_params["slug"])
-    if pasta is None:
+    dados, resumo = _campos(pasta / "ficha.md") if pasta else ({}, "")
+    if pasta is None or not acesso.ve_projeto(request.state.identidade, dados):
         return JSONResponse({"erro": "ficha não encontrada"}, status_code=404)
     resultado = ficha_core.validar(pasta, settings.base_dir)
-    dados, resumo = _campos(pasta / "ficha.md")
     secoes = []
     for s in resultado.secoes:
         arquivo = pasta / ficha_core.ARQUIVOS[s.numero]
@@ -360,8 +385,14 @@ async def demandas(request: Request) -> JSONResponse:
     if fase is not None and fase not in {f.value for f in Phase}:
         return JSONResponse({"erro": f"fase desconhecida: {fase}"}, status_code=400)
     fases: Dict[str, list] = {f.value: [] for f in Phase}
+    fichas_vistas: Dict[Optional[str], bool] = {}
     for d in _todas_demandas():
         if (filtro and _projeto_da_demanda(d) != filtro) or (fase and d.phase.value != fase):
+            continue
+        projeto = _projeto_da_demanda(d)
+        if projeto not in fichas_vistas:
+            fichas_vistas[projeto] = acesso.ve_demanda(request.state.identidade, projeto, _ficha_dados(projeto))
+        if not fichas_vistas[projeto]:
             continue
         fases[d.phase.value].append(_cartao(d))
     return JSONResponse({"fases": fases})
@@ -386,7 +417,7 @@ def _detalhe(svc: DemandLifecycleService, d: Demand) -> Dict[str, Any]:
 async def demanda(request: Request) -> JSONResponse:
     svc = _servico()
     d = svc.get_demand(request.path_params["id"].strip().upper())
-    if d is None:
+    if not _ve(request, d):
         return JSONResponse({"erro": "demanda não encontrada"}, status_code=404)
     return JSONResponse(_detalhe(svc, d))
 
@@ -406,6 +437,8 @@ async def _acao_de_demanda(request: Request, executar) -> JSONResponse:
         return JSONResponse({"erro": "envie JSON"}, status_code=415)
     svc = _servico()
     did = request.path_params["id"].strip().upper()
+    if not _ve(request, svc.get_demand(did)):
+        return JSONResponse({"erro": "demanda não encontrada"}, status_code=404)
     try:
         executar(svc, did, corpo, ator(request))
     except _Recusa as exc:
@@ -490,6 +523,7 @@ def _abrir_confirmacao(codigo: str):
     return conf_db, conf, svc, d, triagem
 
 
+@so_mantenedor
 async def confirmacao(request: Request) -> JSONResponse:
     aberta = _abrir_confirmacao(request.path_params["codigo"])
     if isinstance(aberta, JSONResponse):
@@ -511,6 +545,7 @@ async def confirmacao(request: Request) -> JSONResponse:
                          "caminho": _caminho(svc, d), "expira": conf.expira})
 
 
+@so_mantenedor
 async def responder_confirmacao(request: Request) -> JSONResponse:
     corpo = await _json(request)
     if corpo is None:
@@ -612,11 +647,13 @@ def _execucao_json(ex, criada: str, atualizada: str) -> Dict[str, Any]:
             "atualizada": atualizada}
 
 
+@so_mantenedor
 async def execucoes(request: Request) -> JSONResponse:
     lista = Execucoes(settings.demands_db).listar(50)
     return JSONResponse({"execucoes": [_execucao_json(*item) for item in lista]})
 
 
+@so_mantenedor
 async def responder_execucao(request: Request) -> JSONResponse:
     corpo = await _json(request)
     if corpo is None:

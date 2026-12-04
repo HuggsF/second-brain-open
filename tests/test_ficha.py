@@ -141,6 +141,15 @@ class TestFicha(unittest.TestCase):
         trocar(pasta / "ficha.md", estado="verde")
         self.assertProblema(pasta, 0, "estado")
 
+    def test_papeis_opcional_e_so_com_papel_conhecido(self):
+        pasta = self.ficha()
+        trocar(pasta / "ficha.md", papeis=["colaboradora"])
+        self.assertTrue(self.validar(pasta).valida)
+        trocar(pasta / "ficha.md", papeis=["chefe"])
+        self.assertProblema(pasta, 0, "papeis")
+        trocar(pasta / "ficha.md", papeis="colaboradora")
+        self.assertProblema(pasta, 0, "papeis")
+
     def test_slug_diferente_da_pasta(self):
         pasta = self.ficha()
         trocar(pasta / "ficha.md", slug="outro")

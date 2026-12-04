@@ -189,10 +189,18 @@ def painel_com_demanda(tmp_path, monkeypatch):
     from core.demand_lifecycle import DemandLifecycleService
     monkeypatch.delenv("HUGGSOS_ACESSO_LOCAL", raising=False)
     monkeypatch.delenv("PAINEL_UDS", raising=False)
+    import json
+    import sqlite3
     banco = tmp_path / "runtime" / "demands.db"
-    with mock.patch.object(settings, "demands_db", banco):
+    fichas = tmp_path / "fichas"
+    (fichas / "portal").mkdir(parents=True)  # projeto que a colaboradora vê
+    (fichas / "portal" / "ficha.md").write_text("---\nslug: portal\npapeis: [colaboradora]\n---\n", encoding="utf-8")
+    with mock.patch.object(settings, "demands_db", banco), mock.patch.object(settings, "fichas_dir", fichas):
         svc = DemandLifecycleService(banco)
         demanda = svc.create_demand("Coletor fictício", tags=None)
+        with sqlite3.connect(banco) as conn:
+            conn.execute("UPDATE demands SET classification = ? WHERE id = ?",
+                         (json.dumps({"projeto": "portal"}), demanda.id))
         ident = lambda token: Identidade(EMAIL, "colaboradora")  # noqa: E731
         yield TestClient(painel_api.criar_app(web_dir=tmp_path, identificador=ident)), svc, demanda.id
 

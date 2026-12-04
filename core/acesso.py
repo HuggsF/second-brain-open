@@ -4,17 +4,19 @@ O papel vem de um mapa e-mail -> papel; quem não está no mapa é recusado, nun
 """
 from __future__ import annotations
 
+import functools
 import json
 import time
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Dict, Literal, Optional
+from typing import Any, Callable, Dict, Literal, Optional
 
 import jwt
 import yaml
 from jwt.algorithms import RSAAlgorithm
+from starlette.responses import JSONResponse
 
 Papel = Literal["mantenedor", "colaboradora"]
 PAPEIS = ("mantenedor", "colaboradora")
@@ -98,3 +100,32 @@ def identificar(token: Optional[str], *, chaves: ChavesAccess, audiencia: str, m
     if papel is None:
         raise AcessoNegado(403, "e-mail sem papel")
     return Identidade(email, papel)
+
+
+# -- o que cada papel vê ------------------------------------------------------------------------------------
+
+def ve_projeto(ident: Identidade, ficha: Optional[Dict[str, Any]]) -> bool:
+    """Mantenedor vê toda ficha; os outros só a que os lista em `papeis` (sem o campo, só o mantenedor)."""
+    if ident.papel == "mantenedor":
+        return True
+    papeis = (ficha or {}).get("papeis")
+    return isinstance(papeis, list) and ident.papel in papeis
+
+
+def ve_demanda(ident: Identidade, projeto: Optional[str], ficha: Optional[Dict[str, Any]] = None) -> bool:
+    """A demanda segue a ficha do projeto dela; sem projeto (ou sem ficha), só o mantenedor vê."""
+    if ident.papel == "mantenedor":
+        return True
+    return bool(projeto) and ficha is not None and ve_projeto(ident, ficha)
+
+
+def exige(*papeis: Papel):
+    """Decorador de rota: quem não tem um dos papéis recebe 403, antes de a rota ler qualquer coisa."""
+    def decorar(rota):
+        @functools.wraps(rota)
+        async def envolta(request):
+            if request.state.identidade.papel not in papeis:
+                return JSONResponse({"erro": "sem acesso"}, status_code=403)
+            return await rota(request)
+        return envolta
+    return decorar
