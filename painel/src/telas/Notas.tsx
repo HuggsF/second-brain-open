@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { api } from "../api/cliente.ts";
 import { DuasColunas, Leitor, Titulo } from "./comum.tsx";
 
@@ -8,9 +9,10 @@ export function Notas() {
   const [itens, setItens] = useState<Recente[] | null>(null);
   const [aberta, setAberta] = useState("");
   const [erro, setErro] = useState("");
+  const pedida = useSearchParams()[0].get("caminho") || ""; // vem do chat
   useEffect(() => {
     api.recentes()
-      .then((d: { notas: Recente[] }) => { setItens(d.notas); setAberta(d.notas[0]?.caminho || ""); })
+      .then((d: { notas: Recente[] }) => { setItens(d.notas); setAberta(pedida || d.notas[0]?.caminho || ""); })
       .catch((e: Error) => setErro(e.message));
   }, []);
   let corpo;
