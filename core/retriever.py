@@ -49,7 +49,8 @@ class BrainRetriever:
         bounded_context: Optional[str] = None,
         include_content: bool = False,
         apply_floor: bool = True,
-        entity_gate: bool = True
+        entity_gate: bool = True,
+        aceita: Optional[Callable[[str], bool]] = None,
     ) -> Dict[str, Any]:
         """Recupera os blocos relevantes do espaco atual, com piso, diversidade e citacoes.
 
@@ -67,6 +68,8 @@ class BrainRetriever:
             space_id=settings.space_id,
             per_doc=settings.retrieval_max_per_doc,
         )
+        if aceita is not None:  # filtra antes do piso e do contexto: o que não passa nunca chega ao modelo
+            raw_hits = [h for h in raw_hits if aceita(h["payload"].get("file_path") or "")]
         top_score = raw_hits[0]["score"] if raw_hits else None
         space_has_points = bool(raw_hits) or bool(
             self.store.total_trechos(settings.space_id)
@@ -120,9 +123,10 @@ class BrainRetriever:
             "index_version": self.store.versao(),
         }
 
-    def answer(self, user_question: str, limit: int = 4, category: Optional[str] = None) -> Dict[str, Any]:
+    def answer(self, user_question: str, limit: int = 4, category: Optional[str] = None,
+               aceita: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
         """Responde com base no que a busca achou. `status`: ok, sem_fontes ou sem_gerador."""
-        achado = self.query(user_question, limit=limit, category=category)
+        achado = self.query(user_question, limit=limit, category=category, aceita=aceita)
         base = {"sources": achado["sources"], "citations": achado["citations"], "gaps": achado["gaps"],
                 "provider": None, "model": None, "cost_usd": 0.0, "motivo": None}
         if not achado["sources"]:

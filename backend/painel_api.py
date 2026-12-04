@@ -12,6 +12,8 @@ from urllib.parse import quote
 import os
 import re
 import sys
+import threading
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -36,6 +38,7 @@ from core import inbox, metadados
 from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
 from core.docs_registry import DocsRegistryError
+from core.budget import registrar_gasto_do_papel, restante_do_papel
 from core.confirmacoes import CodigoInvalido, CodigoVencido, Confirmacoes, versao
 from core import briefing
 from core.nucleo import motor
@@ -68,7 +71,8 @@ ROTAS_DOS_DOIS_PAPEIS = {"/api/eu", "/api/projetos", "/api/projetos/{slug}", "/a
                          "/api/demandas/{id}/fase", "/api/demandas/{id}/bloquear", "/api/demandas/{id}/desbloquear",
                          "/api/demandas/{id}/cancelar", "/api/artefatos", "/api/artefatos/{sha}", "/api/chamados", "/api/chamados/{id}",
                          "/api/chamados/{id}/estado", "/api/chamados/{id}/comentario",
-                         "/api/chamados/{id}/ingerir", "/api/fornecedores", "/api/pendencias", "/api", "/api/{resto:path}"}
+                         "/api/chamados/{id}/ingerir", "/api/fornecedores", "/api/pendencias", "/api/chat", "/api",
+                         "/api/{resto:path}"}
 
 
 def sincronizar_indice() -> None:
@@ -720,6 +724,72 @@ async def custo(request: Request) -> JSONResponse:
     finally:
         t.close()
 
+MAX_PERGUNTA = 4000
+_trava_chat = threading.Lock()
+
+
+def _retriever():
+    return None  # `conversa.responder` usa o BrainRetriever padrão; os testes trocam por um com gerador falso
+
+
+def _db_orcamento() -> Path:
+    return settings.base_dir / ".runtime" / "budget.db"
+
+
+def _pastas_visiveis(ident: acesso.Identidade) -> list:
+    """Pastas (relativas ao vault, como o índice as guarda) das fichas que o papel vê."""
+    base = Path(settings.vault_dir).resolve()
+    pastas = []
+    for pasta in _fichas():
+        if acesso.ve_projeto(ident, _campos(pasta / "ficha.md")[0]):
+            try:
+                pastas.append(pasta.resolve().relative_to(base).as_posix())
+            except ValueError:
+                continue  # ficha fora do vault não está no índice
+    return pastas
+
+
+async def chat(request: Request) -> JSONResponse:
+    from core import conversa
+    corpo = await _json(request)
+    pergunta = (corpo or {}).get("pergunta")
+    if not isinstance(pergunta, str) or not pergunta.strip() or len(pergunta) > MAX_PERGUNTA:
+        return JSONResponse({"erro": f"pergunta vazia ou acima de {MAX_PERGUNTA} caracteres"}, status_code=400)
+    ident = request.state.identidade
+    contexto = None
+    if corpo.get("demanda"):
+        d = _servico().get_demand(str(corpo["demanda"]).strip().upper())
+        if not _ve(request, d):
+            return JSONResponse({"erro": "demanda não encontrada"}, status_code=404)
+        contexto = f"Demanda {d.id}: {d.title} (fase {d.phase.value}; triagem {_triagem(d)['estado']})"
+    pastas = _pastas_visiveis(ident)
+
+    def executar() -> JSONResponse:
+        t = _orcamento()
+        if t is None and ident.papel != "mantenedor":
+            return JSONResponse({"erro": "teto do chat atingido"}, status_code=429)  # sem perfil de orçamento: fecha
+        try:
+            db = _db_orcamento()
+            restante = None if t is None else restante_do_papel(db, t.config, ident.papel, _agora())
+            if restante is not None and restante <= 0:
+                return JSONResponse({"erro": "teto do chat atingido"}, status_code=429)
+            r = conversa.responder(pergunta, contexto, ident, retriever=_retriever(), pastas=pastas)
+            if r["custo_usd"] > 0:
+                registrar_gasto_do_papel(db, ident.papel, r["custo_usd"], uuid.uuid4().hex, _agora())
+            return JSONResponse({k: r[k] for k in ("resposta", "fontes", "custo_usd")})
+        finally:
+            if t is not None:
+                t.close()
+
+    if ident.papel == "mantenedor":
+        return await run_in_threadpool(executar)
+    # shortcut: a trava vale só neste processo; com vários workers o teto pode estourar por uma resposta,
+    # trocar por uma reserva no banco se o painel passar a rodar com mais de um
+    def travado():
+        with _trava_chat:
+            return executar()
+    return await run_in_threadpool(travado)
+
 
 @so_mantenedor
 async def saude(request: Request) -> JSONResponse:
@@ -1099,6 +1169,7 @@ def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
         Route("/api/saude", saude),
         Route("/api/atuando", atuando),
         Route("/api/pendencias", pendencias),
+        Route("/api/chat", chat, methods=["POST"]),
         Route("/api/execucoes/{id}/responder", responder_execucao, methods=["POST"]),
         Route("/api/confirmacoes/{codigo}", confirmacao),
         Route("/api/confirmacoes/{codigo}", responder_confirmacao, methods=["POST"]),
