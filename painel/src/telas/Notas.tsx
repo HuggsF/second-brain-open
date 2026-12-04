@@ -12,13 +12,14 @@ export function Notas() {
   const pedida = useSearchParams()[0].get("caminho") || ""; // vem do chat
   useEffect(() => {
     api.recentes()
-      .then((d: { notas: Recente[] }) => { setItens(d.notas); setAberta(pedida || d.notas[0]?.caminho || ""); })
+      .then((d: { notas: Recente[] }) => { setItens(d.notas); setAberta((a) => a || d.notas[0]?.caminho || ""); })
       .catch((e: Error) => setErro(e.message));
   }, []);
+  useEffect(() => { if (pedida) setAberta(pedida); }, [pedida]); // segue o parâmetro mesmo já estando em Notas
   let corpo;
   if (erro) corpo = <p className="aviso">{erro}</p>;
   else if (itens === null) corpo = <p className="carregando">Lendo o vault…</p>;
-  else if (itens.length === 0) corpo = <div className="cartao"><h2 className="font-titulo text-xl font-bold">O vault está vazio.</h2></div>;
+  else if (itens.length === 0 && !pedida) corpo = <div className="cartao"><h2 className="font-titulo text-xl font-bold">O vault está vazio.</h2></div>;
   else corpo = (
     <DuasColunas
       lista={
