@@ -1656,10 +1656,13 @@ def _caminho_lancador() -> Path:
     return Path(os.environ.get("HUGGSOS_LANCADOR_SOCK", "/run/huggsos-lancador/lancador.sock"))
 
 
-def _pedir_sessao(pedido, ao_receber=None):
-    """Manda o pedido ao lançador e devolve o código de saída; `ao_receber(resposta)` vê cada linha antes do fim."""
+def _pedir_sessao(pedido, ao_receber=None, avaliar=True):
+    """Manda o pedido ao lançador e devolve o código de saída; `ao_receber(resposta)` vê cada linha antes do fim.
+
+    Com `avaliar`, o fluxo de uma mensagem decide o código: limite de uso 3 (vence o erro que vem junto), erro da
+    sessão ou `fim` com `is_error` 1. Sem ele (eventos gravados) as linhas só passam."""
     caminho = _caminho_lancador()
-    volta, fim = None, None
+    volta, fim, erro = None, None, None
     if not hasattr(socket, "AF_UNIX"):  # Windows sem socket Unix
         click.echo("Erro: lançador não está rodando", err=True)
         return 1
@@ -1671,10 +1674,15 @@ def _pedir_sessao(pedido, ao_receber=None):
                 return codigo
             if "fim" in resposta:
                 break
-            if resposta.get("tipo") == "limite_uso":
-                volta = (resposta.get("dados") or {}).get("volta")
-            elif resposta.get("tipo") == "fim":
-                fim = resposta.get("dados") or {}
+            tipo, dados = (resposta.get("tipo") if avaliar else None), resposta.get("dados") or {}
+            if tipo == "limite_uso":
+                volta = dados.get("volta")
+            elif tipo == "erro":
+                erro = erro or dados.get("erro") or "a sessão falhou"
+            elif tipo == "fim":
+                fim = dados
+                if dados.get("is_error"):
+                    erro = erro or dados.get("resultado") or "a sessão terminou com erro"
             if ao_receber:
                 ao_receber(resposta)
     except lancador_cliente.RespostaIncompleta:
@@ -1686,6 +1694,9 @@ def _pedir_sessao(pedido, ao_receber=None):
     if volta is not None:
         click.echo(f"Limite de uso atingido; volta em {volta}", err=True)
         return 3
+    if erro is not None:
+        click.echo(f"Erro: {erro}", err=True)
+        return 1
     if fim is not None:
         click.echo(f"{fim.get('turnos')} turnos, custo US$ {fim.get('custo_usd')}")
     return 0
@@ -1718,7 +1729,7 @@ def sessao_enviar(id, texto):
 @sessao_grupo.command("interromper")
 @click.argument("id")
 def sessao_interromper(id):
-    """Interrompe a mensagem em curso da sessão."""
+    """Libera uma sessão presa: para o contêiner dela e a deixa `parada`."""
     raise SystemExit(_pedir_sessao({"pedido": "interromper", "sessao": id}))
 
 
@@ -1729,7 +1740,7 @@ def sessao_eventos(id, desde):
     """Imprime os eventos da sessão, um JSON por linha."""
     raise SystemExit(_pedir_sessao(
         {"pedido": "eventos", "sessao": id, "desde": desde},
-        lambda r: click.echo(json.dumps(r, ensure_ascii=False))))
+        lambda r: click.echo(json.dumps(r, ensure_ascii=False)), avaliar=False))
 
 
 @sessao_grupo.command("lancador")

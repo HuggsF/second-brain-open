@@ -47,6 +47,53 @@ def test_abrir_imprime_id(monkeypatch):
     assert pedidos[0][1] == {"pedido": "abrir", "projeto": "huggsos", "base": "main"}
 
 
+def test_erro_da_sessao_sai_1(monkeypatch):
+    _falso(monkeypatch, [
+        {"tipo": "erro", "dados": {"erro": "ProcessoFalhou: saiu com 137"}, "session_id": "s1", "final": True},
+        {"fim": True},
+    ])
+    r = _rodar("enviar", "s1", "oi")
+    assert r.exit_code == 1 and "saiu com 137" in r.output
+
+
+def test_fim_com_is_error_sai_1(monkeypatch):
+    _falso(monkeypatch, [
+        {"tipo": "fim", "dados": {"is_error": True, "resultado": "falhou feio", "turnos": 1, "custo_usd": 0},
+         "session_id": "s1", "final": True},
+        {"fim": True},
+    ])
+    r = _rodar("enviar", "s1", "oi")
+    assert r.exit_code == 1 and "falhou feio" in r.output
+
+
+def test_limite_uso_seguido_de_erro_sai_3(monkeypatch):
+    # o limite é a causa: vale o 3, para quem chama saber que deve esperar a volta
+    _falso(monkeypatch, [
+        {"tipo": "limite_uso", "dados": {"volta": "2026-12-04T15:45:00+00:00"}, "session_id": "s1", "final": True},
+        {"tipo": "erro", "dados": {"erro": "o processo terminou sem resultado"}, "session_id": "s1", "final": True},
+        {"fim": True},
+    ])
+    r = _rodar("enviar", "s1", "oi")
+    assert r.exit_code == 3 and "2026-12-04T15:45:00+00:00" in r.output
+
+
+def test_eventos_so_imprime_as_linhas(monkeypatch):
+    gravados = [
+        {"id": 1, "tipo": "limite_uso", "quando": "q", "dados": {"volta": "x"}},
+        {"id": 2, "tipo": "erro", "quando": "q", "dados": {"erro": "e"}},
+        {"id": 3, "tipo": "fim", "quando": "q", "dados": {"turnos": 2, "custo_usd": 1, "is_error": True}},
+    ]
+    _falso(monkeypatch, [*gravados, {"fim": True}])
+    r = _rodar("eventos", "s1")
+    assert r.exit_code == 0
+    assert [json.loads(l) for l in r.output.splitlines()] == gravados
+
+
+def test_ajuda_do_interromper_fala_em_liberar_e_parar_o_conteiner():
+    r = _rodar("interromper", "--help")
+    assert "contêiner" in r.output and "interrompe a mensagem em curso" not in r.output.lower()
+
+
 def test_eventos_imprime_json_com_desde(monkeypatch):
     pedidos = []
     ev = {"tipo": "texto", "dados": {"texto": "x"}, "session_id": "s1", "final": False}
