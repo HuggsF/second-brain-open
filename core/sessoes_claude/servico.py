@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterator, Protocol
@@ -39,7 +40,7 @@ class SemToken(Exception):
 
 class Executor(Protocol):
     def rodar(self, argv: list[str], env: dict[str, str]) -> Iterator[str]:
-        """As linhas da saída do processo."""
+        """As linhas da saída do processo. Fechar o iterador (`close()`) tem de encerrar o processo."""
 
     def parar(self, nome: str) -> None: ...
 
@@ -105,7 +106,8 @@ class ServicoSessoes:
         finally:
             c.close()
 
-    def _gravar(self, sessao_id: str, evento: Evento, token: str) -> None:
+    def _gravar(self, sessao_id: str, evento: Evento, token: str) -> Evento:
+        """Grava e devolve o evento com o token trocado: o que sai pelo fluxo é o mesmo que fica no banco."""
         dados = json.dumps(evento.dados, ensure_ascii=False, default=str).replace(token, _OCULTO)
         c = banco.conectar(self.db_path)
         try:
@@ -114,18 +116,20 @@ class ServicoSessoes:
                           (sessao_id, evento.tipo, _agora(), dados))
         finally:
             c.close()
+        return replace(evento, dados=json.loads(dados))
 
     def enviar(self, sessao_id: str, mensagem: str) -> Iterator[Evento]:
         primeira, token = self._tomar(sessao_id)
-        env = ambiente(os.environ)
-        env.pop("ANTHROPIC_API_KEY", None)  # com ela, `-p` usa a chave e não a assinatura
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
-        argv = comando(sessao_id, self._montagens(sessao_id), mensagem, primeira=primeira, imagem=self.imagem,
-                       ferramentas=self.ferramentas, mcp_config=MCP_CONFIG)
-        final = False
+        final, saida = False, None
         try:
             try:
-                for linha in self.executor.rodar(argv, env):
+                env = ambiente(os.environ)
+                env.pop("ANTHROPIC_API_KEY", None)  # com ela, `-p` usa a chave e não a assinatura
+                env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+                argv = comando(sessao_id, self._montagens(sessao_id), mensagem, primeira=primeira,
+                               imagem=self.imagem, ferramentas=self.ferramentas, mcp_config=MCP_CONFIG)
+                saida = self.executor.rodar(argv, env)
+                for linha in saida:
                     if not linha.strip():
                         continue
                     try:
@@ -137,17 +141,20 @@ class ServicoSessoes:
                     elif evento.tipo == "limite_uso":
                         self._atualizar(sessao_id, "motivo = ?", f"sem cota até {evento.dados.get('volta')}")
                     final = final or evento.final
-                    self._gravar(sessao_id, evento, token)
-                    yield evento
+                    yield self._gravar(sessao_id, evento, token)
                 erro = None if final else "o processo terminou sem resultado"
             except Exception as exc:
                 erro = mask_sensitive(f"{type(exc).__name__}: {exc}".replace(token, _OCULTO))[:MAX_ERRO]
             if erro:
-                evento = Evento("erro", {"erro": erro}, sessao_id, True)
-                self._gravar(sessao_id, evento, token)
-                yield evento
+                yield self._gravar(sessao_id, Evento("erro", {"erro": erro}, sessao_id, True), token)
         finally:  # fim, limite, erro ou quem consome parou de ler
-            self._atualizar(sessao_id, "estado = 'parada', processo = NULL")
+            try:
+                if not final and saida is not None:  # sem evento final o processo pode estar vivo
+                    if hasattr(saida, "close"):
+                        saida.close()
+                    self.executor.parar(nome_conteiner(sessao_id))
+            finally:
+                self._atualizar(sessao_id, "estado = 'parada', processo = NULL")
 
     def interromper(self, sessao_id: str) -> None:
         self._existe(sessao_id)

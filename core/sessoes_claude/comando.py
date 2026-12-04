@@ -20,6 +20,8 @@ def comando(sessao_id: str, montagens: Montagens, mensagem: str, *, primeira: bo
     """Só três montagens; o token entra pelo nome (`-e`), com o valor no ambiente do processo, nunca no argv."""
     argv = ["podman", "run", "--rm", "-i", "--name", nome_conteiner(sessao_id),
             "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
+            # o usuário `trabalho` da imagem (uid 1000); keep-id deixa o rootless escrever nas montagens
+            "--user=1000:1000", "--userns=keep-id",
             f"--memory={os.environ.get('HUGGSOS_CLAUDE_MEMORIA') or '2g'}",
             f"--cpus={os.environ.get('HUGGSOS_CLAUDE_CPUS') or '1'}",
             "-v", f"{montagens.worktree}:/trabalho", "-v", f"{montagens.estado}:/estado",

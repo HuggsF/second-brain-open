@@ -219,3 +219,48 @@ def test_interromper_chama_parar_e_fica_parada(tmp_path, repo):
     svc.interromper(sid)
     assert ex.parados == [f"huggsos-claude-{sid}"]
     assert _linha(tmp_path / "demands.db", sid)["estado"] == "parada"
+
+
+def test_parar_de_ler_derruba_o_processo(tmp_path, repo):
+    ex = ExecutorFalso(_linhas("conversa_simples"))
+    svc = _servico(tmp_path, repo, ex)
+    sid = svc.abrir("huggsos", "main")
+    fluxo = svc.enviar(sid, "oi")
+    assert next(fluxo).tipo == "inicio"
+    fluxo.close()
+    assert ex.parados == [f"huggsos-claude-{sid}"]
+    assert _linha(tmp_path / "demands.db", sid)["estado"] == "parada"
+
+
+def test_fim_normal_nao_chama_parar(tmp_path, repo):
+    ex = ExecutorFalso(_linhas("conversa_simples"))
+    svc = _servico(tmp_path, repo, ex)
+    sid = svc.abrir("huggsos", "main")
+    list(svc.enviar(sid, "oi"))
+    assert ex.parados == []
+
+
+def test_token_some_do_evento_devolvido_e_do_gravado(tmp_path, repo):
+    texto = json.dumps({"type": "assistant", "session_id": "x",
+                        "message": {"content": [{"type": "text", "text": f"o token é {TOKEN.replace('sk-ant-', '')}"}]}})
+    ex = ExecutorFalso([_linhas("conversa_simples")[0], texto, _linhas("conversa_simples")[-1]])
+    segredo = TOKEN.replace("sk-ant-", "")  # sem o prefixo, o mascarador do trace não pega: só o replace do serviço
+    svc = _servico(tmp_path, repo, ex, token=lambda: segredo)
+    sid = svc.abrir("huggsos", "main")
+    devolvidos = list(svc.enviar(sid, "oi"))
+    assert devolvidos[1].tipo == "texto"
+    assert segredo not in json.dumps([e.dados for e in devolvidos])
+    assert segredo not in json.dumps(svc.eventos(sid))
+
+
+def test_falha_ao_montar_o_comando_volta_para_parada(tmp_path, repo, monkeypatch):
+    from core.sessoes_claude import servico as mod
+    ex = ExecutorFalso(_linhas("conversa_simples"))
+    svc = _servico(tmp_path, repo, ex)
+    sid = svc.abrir("huggsos", "main")
+
+    def quebra(*a, **k):
+        raise ValueError("argv")
+    monkeypatch.setattr(mod, "comando", quebra)
+    list(svc.enviar(sid, "oi"))
+    assert ex.chamadas == [] and _linha(tmp_path / "demands.db", sid)["estado"] == "parada"
