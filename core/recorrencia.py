@@ -33,6 +33,11 @@ adiciona adicionar corrige corrigir atualiza atualizar remove remover ajusta aju
 testes teste arquivo arquivos codigo commit merge branch revisao correcao correcoes docs
 quero queria preciso precisa amanha ontem hoje semana obrigado obrigada valeu beleza certo talvez
 https http github""".split())
+# vocabulário do próprio sistema (pastas, peças, etapas): volta nos commits sem ser assunto novo
+_SISTEMA = set("""
+vault ficha fichas agente agentes demanda demandas diario nota notas proposta propostas inbox caixa coletor
+coletores painel skill skills fase fases tarefa tarefas plano planos spec specs decisao decisoes adr
+""".split()) | set(inbox.DESTINOS)
 
 
 def _normal(texto: str) -> str:
@@ -41,7 +46,7 @@ def _normal(texto: str) -> str:
 
 def termos(texto: str) -> set[str]:
     texto = _ENDERECO.sub(" ", _PREFIXO.sub("", _normal(texto).strip()))
-    return {t for t in _PALAVRA.findall(texto) if t not in _COMUNS and not t.replace("-", "").isdigit()}
+    return {t for t in _PALAVRA.findall(texto) if t not in _COMUNS and t not in _SISTEMA and not t.replace("-", "").isdigit()}
 
 
 def _dia(quando: str) -> str:

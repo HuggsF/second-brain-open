@@ -146,6 +146,12 @@ class RecorrenciaTests(Base):
         self.assertEqual(recorrencia.termos("fix(briefing): corrige a concordância para todos"),
                          {"concordancia"})
 
+    def test_termos_ignora_o_vocabulario_do_proprio_sistema(self):
+        # nomes de pasta e do próprio sistema se repetem nos commits sem ser assunto novo
+        self.assertEqual(recorrencia.termos("feat(fichas): agente e demanda no diario do vault e nas notas"),
+                         set())
+        self.assertEqual(recorrencia.termos("docs: ficha do backup"), {"backup"})
+
     def test_termos_sem_links_nem_conversa(self):
         self.assertEqual(recorrencia.termos("olha isso https://github.com/x/y quero ver amanha www.site.com.br"), set())
 
