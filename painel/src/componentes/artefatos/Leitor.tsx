@@ -2,9 +2,9 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 import { api } from "../../api/cliente.ts";
 import type { Artefato } from "../../api/tipos.ts";
+import { formatarTamanho, modoDoLeitor } from "./modo.ts";
 
-// Imagem em tela cheia; PDF em iframe com sandbox. O Chrome pode recusar PDF em iframe com sandbox,
-// por isso o link para nova aba fica sempre à mão.
+// Imagem em tela cheia; o resto (PDF) vira cartão: a rota do artefato manda X-Frame-Options: DENY, então iframe não serve.
 export function Leitor({ artefato, aoFechar }: { artefato: Artefato; aoFechar: () => void }) {
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
@@ -22,10 +22,17 @@ export function Leitor({ artefato, aoFechar }: { artefato: Artefato; aoFechar: (
         </button>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center" onClick={aoFechar}>
-        {artefato.mime.startsWith("image/") ? (
+        {modoDoLeitor(artefato.mime) === "imagem" ? (
           <img src={url} alt={artefato.nome} className="max-h-full max-w-full object-contain" onClick={(e) => e.stopPropagation()} />
         ) : (
-          <iframe sandbox="" src={url} title={artefato.nome} className="size-full rounded-lg bg-folha" onClick={(e) => e.stopPropagation()} />
+          <div className="max-w-md rounded-lg border border-linha space-y-3 bg-folha p-5 text-tinta" onClick={(e) => e.stopPropagation()}>
+            <p className="break-all text-sm font-semibold">{artefato.nome}</p>
+            <p className="text-sm">{formatarTamanho(artefato.tamanho)} · O PDF abre fora do painel.</p>
+            <div className="flex gap-3 text-sm">
+              <a href={url} target="_blank" rel="noopener noreferrer" className="btn inline-flex items-center">Abrir em nova aba</a>
+              <a href={url} download={artefato.nome} className="btn inline-flex items-center">Baixar</a>
+            </div>
+          </div>
         )}
       </div>
     </div>
