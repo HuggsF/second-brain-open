@@ -56,5 +56,12 @@ class Settings(BaseModel):
             raise ValueError("RETRIEVAL_MAX_DROP deve estar entre 0 e 1")
         return valor
 
+    def fichas_indexadas(self) -> "Path | None":
+        """Fichas que entram no índice: as definidas de forma explícita (BRAIN_FICHAS_DIR ou outro caminho) ou,
+        sem isso, as do repositório, mas só com o vault padrão; vault de outra pasta não puxa as fichas do repo."""
+        if os.getenv("BRAIN_FICHAS_DIR") or self.fichas_dir.resolve() != (BASE_DIR / "fichas").resolve():
+            return self.fichas_dir
+        return self.fichas_dir if self.vault_dir.resolve() == (BASE_DIR / "vault").resolve() else None
+
 
 settings = Settings()

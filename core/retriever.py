@@ -46,7 +46,7 @@ class BrainRetriever:
         self.store = store if store is not None else IndiceTexto()
         self.vault_dir = Path(vault_dir) if vault_dir is not None else settings.vault_dir
         # fichas ficam fora do vault e entram no índice como `fichas/<slug>/...`; vale o das configurações só com o vault padrão
-        self.fichas_dir = fichas_dir if fichas_dir is not None else (settings.fichas_dir if vault_dir is None else None)
+        self.fichas_dir = fichas_dir if fichas_dir is not None else (settings.fichas_indexadas() if vault_dir is None else None)
         # generator(sistema, usuario) -> AnswerResult; padrão: cadeia de provedores do perfil ativo.
         self.generator = generator if generator is not None else _profile_generator
 

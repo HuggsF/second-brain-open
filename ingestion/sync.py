@@ -48,7 +48,7 @@ class SyncEngine:
         self.store = store if store is not None else IndiceTexto()
         self.vault_dir = Path(vault_dir) if vault_dir is not None else settings.vault_dir
         # sem vault explícito vale o das configurações, e com ele as fichas (que ficam fora do vault)
-        self.fichas_dir = fichas_dir if fichas_dir is not None else (settings.fichas_dir if vault_dir is None else None)
+        self.fichas_dir = fichas_dir if fichas_dir is not None else (settings.fichas_indexadas() if vault_dir is None else None)
         self.lock_path = Path(lock_path)
         self.lock_wait = lock_wait
 

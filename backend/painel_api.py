@@ -738,7 +738,7 @@ def _db_orcamento() -> Path:
 def _pastas_visiveis(ident: acesso.Identidade) -> list:
     """Pastas (relativas ao vault, como o índice as guarda) das fichas que o papel vê."""
     base = Path(settings.vault_dir).resolve()
-    fora = fichas_fora(base, settings.fichas_dir)  # fora do vault o índice as guarda como `fichas/<slug>`
+    fora = fichas_fora(base, settings.fichas_indexadas())  # fora do vault o índice as guarda como `fichas/<slug>`
     pastas = []
     for pasta in _fichas():
         if acesso.ve_projeto(ident, _campos(pasta / "ficha.md")[0]):
