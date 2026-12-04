@@ -103,8 +103,12 @@ def _worktree(repo: Path, caminho: Path, *args: str) -> None:
         git(repo, "worktree", "add", *args)
 
 
-def _preparar(repo: Path, raiz: Path, id: str, base: str) -> tuple[Path, Path]:
-    """Worktree da branch e worktree da base; na devolução, os mesmos são reaproveitados (nunca removidos)."""
+def _preparar(repo: Path, raiz: Path, id: str, base: str) -> tuple[Path, Path, str]:
+    """Worktree da branch, worktree da base e o merge-base dos dois; na devolução, os mesmos são reaproveitados.
+
+    Nunca removidos. A comparação é com o merge-base, não com a ponta da base: se a base andou depois da primeira
+    tentativa, os commits novos dela não entram no diff da demanda.
+    """
     branch, wt, wt_base = f"demanda/{id}", raiz / id, raiz / f"{id}-base"
     existe = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
                             env=ambiente(), capture_output=True, timeout=TIMEOUT_GIT).returncode == 0
@@ -112,10 +116,11 @@ def _preparar(repo: Path, raiz: Path, id: str, base: str) -> tuple[Path, Path]:
         _worktree(repo, wt, str(wt), branch)
     else:
         _worktree(repo, wt, "-b", branch, str(wt), base)
-    _worktree(repo, wt_base, "--detach", str(wt_base), base)
-    git(wt_base, "checkout", "--force", "--detach", base)
+    ponto = git(wt, "merge-base", base, "HEAD").strip()
+    _worktree(repo, wt_base, "--detach", str(wt_base), ponto)
+    git(wt_base, "checkout", "--force", "--detach", ponto)
     git(wt_base, "clean", "-fdq")  # só o worktree de rascunho da base: tira os testes copiados da vez anterior
-    return wt, wt_base
+    return wt, wt_base, ponto
 
 
 def _devolver(svc, db_path: Path, id: str, parecer: Parecer, agora: datetime) -> None:
@@ -150,15 +155,15 @@ def executar(svc, db_path: Path, demanda_id: str, agora: datetime, *, repo: Path
     ev: dict = {}
     arquivos, numstat, diff = [], [], ""
     try:
-        wt, wt_base = _preparar(repo, raiz, demanda_id, base)
+        wt, wt_base, ponto = _preparar(repo, raiz, demanda_id, base)
         produtor.produzir(wt, {"id": d.id, "titulo": d.title, "descricao": d.description or "", "trilha": trilha,
                                "artefatos": art})
         git(wt, "add", "-A")  # antes dos testes: o que eles gerarem (cache, bytecode) fica fora do commit
-        arquivos = [a for a in git(wt, "diff", "--cached", "--name-only", base).splitlines() if a.strip()]
+        arquivos = [a for a in git(wt, "diff", "--cached", "--name-only", ponto).splitlines() if a.strip()]
         numstat = [[p[2], int(p[0]) if p[0].isdigit() else 0, int(p[1]) if p[1].isdigit() else 0]
-                   for p in (l.split("\t") for l in git(wt, "diff", "--cached", "--numstat", base).splitlines())
+                   for p in (l.split("\t") for l in git(wt, "diff", "--cached", "--numstat", ponto).splitlines())
                    if len(p) == 3]
-        diff = git(wt, "diff", "--cached", base)
+        diff = git(wt, "diff", "--cached", ponto)
         testes = [a for a in arquivos if _eh_teste(a)]
         repro = art.get("teste_reproducao") if isinstance(art.get("teste_reproducao"), dict) else {}
         comando = shlex.split(str(repro.get("comando") or "")) or ([*comando_testes, *testes] if testes else [])

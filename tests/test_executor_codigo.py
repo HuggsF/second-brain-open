@@ -204,3 +204,15 @@ def test_orquestrador_desligado_ou_sem_configuracao_espera(svc, repo, monkeypatc
     monkeypatch.setenv("HUGGSOS_TESTES", json.dumps(SUITE))
     assert _volta(svc, None) == {id: "executor sem produtor (Fase 0)"}
     assert produtor.chamadas == [] and svc.get_demand(id).phase == Phase.DEV
+
+
+def test_nova_tentativa_com_a_base_avancada_compara_com_o_merge_base(svc, repo):
+    id = _demanda(svc)
+    assert not _executar(svc, id, repo, Produtor({})).passa  # cria o worktree na base de agora
+    (repo / "outro.txt").write_text("a base andou\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "a base andou")
+    parecer = _executar(svc, id, repo, BOM())
+    assert parecer.passa, parecer.motivos
+    ev = evidencias.da_demanda(svc.db_path, id)[-1]
+    assert sorted(a for a, _, _ in ev["dados"]["arquivos"]) == ["app/calc.py", TESTE]
