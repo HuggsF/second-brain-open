@@ -7,6 +7,7 @@ sistema e não alcançam este socket, então não aprovam as próprias propostas
 from __future__ import annotations
 
 import functools
+from urllib.parse import quote
 import os
 import re
 import sys
@@ -28,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import settings
 from core import acesso
 from core import ficha as ficha_core
+from core import artefatos as artefatos_core
 from core import inbox, metadados
 from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
@@ -62,7 +64,7 @@ so_mantenedor = exige("mantenedor")
 # Rotas /api abertas aos dois papéis (cada uma filtra o que mostra); toda outra rota /api usa @so_mantenedor.
 ROTAS_DOS_DOIS_PAPEIS = {"/api/eu", "/api/projetos", "/api/projetos/{slug}", "/api/demandas", "/api/demandas/{id}",
                          "/api/demandas/{id}/fase", "/api/demandas/{id}/bloquear", "/api/demandas/{id}/desbloquear",
-                         "/api/demandas/{id}/cancelar", "/api", "/api/{resto:path}"}
+                         "/api/demandas/{id}/cancelar", "/api/artefatos", "/api/artefatos/{sha}", "/api", "/api/{resto:path}"}
 
 
 def sincronizar_indice() -> None:
@@ -706,6 +708,78 @@ async def responder_execucao(request: Request) -> JSONResponse:
     return JSONResponse(_execucao_json(*item))
 
 
+def _alvo_visivel(ident: acesso.Identidade, tipo: str, alvo: str) -> bool:
+    """O alvo existe e o papel o vê; quem não vê recebe o mesmo 404 de inexistente."""
+    if tipo == "demanda":
+        d = _servico().get_demand((alvo or "").strip().upper())
+        if d is None:
+            return False
+        projeto = _projeto_da_demanda(d)
+        return acesso.ve_demanda(ident, projeto, _ficha_dados(projeto))
+    return False  # "chamado": a Tarefa 6 preenche
+
+
+_FOLGA_MULTIPART = 1024 * 1024  # cabeçalhos e campos do multipart, além do arquivo
+
+
+async def _formulario(request: Request):
+    """Lê o corpo com teto e só então monta o formulário; None quando passa do limite."""
+    teto = artefatos_core.MAX_ARTEFATO + _FOLGA_MULTIPART
+    if int(request.headers.get("content-length") or 0) > teto:
+        return None
+    corpo = bytearray()
+    async for pedaco in request.stream():
+        corpo += pedaco
+        if len(corpo) > teto:
+            return None
+
+    async def receber():
+        return {"type": "http.request", "body": bytes(corpo), "more_body": False}
+    return await Request(request.scope, receber).form()
+
+
+async def enviar_artefato(request: Request) -> JSONResponse:
+    if not request.headers.get("content-type", "").startswith("multipart/form-data"):
+        return JSONResponse({"erro": "esperado multipart/form-data"}, status_code=400)
+    form = await _formulario(request)
+    if form is None:
+        return JSONResponse({"erro": "arquivo grande demais"}, status_code=413)
+    arquivo, tipo, alvo = form.get("arquivo"), form.get("tipo"), form.get("alvo")
+    if not hasattr(arquivo, "read") or tipo not in ("demanda", "chamado") or not isinstance(alvo, str) or not alvo:
+        return JSONResponse({"erro": "informe arquivo, tipo (demanda ou chamado) e alvo"}, status_code=400)
+    if not _alvo_visivel(request.state.identidade, tipo, alvo):
+        return JSONResponse({"erro": "alvo não encontrado"}, status_code=404)
+    try:
+        r = artefatos_core.guardar(settings.demands_db, settings.artefatos_dir, await arquivo.read(),
+                                   arquivo.filename or "", (tipo, alvo), ator(request), _agora())
+    except artefatos_core.GrandeDemais:
+        return JSONResponse({"erro": "arquivo grande demais"}, status_code=413)
+    except artefatos_core.TipoRecusado:
+        return JSONResponse({"erro": "só PNG, JPEG, WebP e PDF"}, status_code=415)
+    return JSONResponse(r, status_code=201)
+
+
+async def listar_artefatos(request: Request) -> JSONResponse:
+    tipo, alvo = request.query_params.get("tipo", ""), request.query_params.get("alvo", "")
+    if not _alvo_visivel(request.state.identidade, tipo, alvo):
+        return JSONResponse({"erro": "alvo não encontrado"}, status_code=404)
+    return JSONResponse({"artefatos": artefatos_core.listar(settings.demands_db, tipo, alvo)})
+
+
+async def ler_artefato(request: Request) -> Response:
+    sha = request.path_params["sha"]
+    nao = JSONResponse({"erro": "artefato não encontrado"}, status_code=404)
+    try:
+        caminho, mime, nome = artefatos_core.abrir(settings.demands_db, settings.artefatos_dir, sha)
+    except FileNotFoundError:
+        return nao
+    ident = request.state.identidade
+    if not any(_alvo_visivel(ident, t, a) for t, a in artefatos_core.vinculos(settings.demands_db, sha)):
+        return nao
+    return Response(caminho.read_bytes(), media_type=mime, headers={
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(nome)}", "Content-Security-Policy": "sandbox"})
+
+
 async def nao_encontrada(request: Request) -> JSONResponse:
     """Rota de API desconhecida não cai no fallback da SPA."""
     return JSONResponse({"erro": "rota não encontrada"}, status_code=404)
@@ -798,6 +872,9 @@ def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
         Route("/api/demandas/{id}/bloquear", bloquear, methods=["POST"]),
         Route("/api/demandas/{id}/desbloquear", desbloquear, methods=["POST"]),
         Route("/api/demandas/{id}/cancelar", cancelar, methods=["POST"]),
+        Route("/api/artefatos", enviar_artefato, methods=["POST"]),
+        Route("/api/artefatos", listar_artefatos),
+        Route("/api/artefatos/{sha}", ler_artefato),
         Route("/api/execucoes", execucoes),
         Route("/api/execucoes/{id}/responder", responder_execucao, methods=["POST"]),
         Route("/api/confirmacoes/{codigo}", confirmacao),

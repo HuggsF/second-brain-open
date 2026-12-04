@@ -7,6 +7,7 @@ fastmcp==4.0.11
 # Painel HuggsOS (backend/painel_api.py); já vêm com o fastmcp, mas são usados direto
 starlette>=0.40
 uvicorn>=0.30
+python-multipart>=0.0.9  # Starlette request.form() (upload de artefatos)
 watchdog>=4.0.0
 
 paramiko>=3.0,<5

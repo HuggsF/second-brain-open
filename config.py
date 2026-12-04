@@ -22,6 +22,8 @@ class Settings(BaseModel):
     # Fichas e banco de demandas: no repositório por padrão; uma instância pessoal aponta para fora (ADR-009).
     fichas_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_FICHAS_DIR", BASE_DIR / "fichas"))
     demands_db: Path = Field(default_factory=lambda: _caminho("BRAIN_DEMANDS_DB", BASE_DIR / ".runtime" / "demands.db"))
+    # Artefatos (imagens e PDFs anexados): blobs por sha256, fora do git.
+    artefatos_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_ARTEFATOS_DIR", BASE_DIR / ".runtime" / "artefatos"))
     # Perfis: `profiles/` do repositório por padrão; BRAIN_PROFILES_DIR aponta um diretório privado (ADR-008).
     profiles_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_PROFILES_DIR", BASE_DIR / "profiles"))
 

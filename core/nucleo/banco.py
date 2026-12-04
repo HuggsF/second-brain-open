@@ -50,6 +50,10 @@ _TABELAS = (
     "CREATE TABLE IF NOT EXISTS orquestrador_espera (demanda TEXT PRIMARY KEY, motivo TEXT NOT NULL, quando TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS metadados (entidade TEXT NOT NULL, id TEXT NOT NULL, dados TEXT NOT NULL,"
     " atualizado TEXT NOT NULL, PRIMARY KEY (entidade, id))",
+    "CREATE TABLE IF NOT EXISTS arquivos (sha256 TEXT PRIMARY KEY, mime TEXT NOT NULL, tamanho INTEGER NOT NULL,"
+    " nome TEXT NOT NULL, criado TEXT NOT NULL, quem TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS vinculos (sha256 TEXT NOT NULL, tipo TEXT NOT NULL CHECK (tipo IN ('chamado','demanda')),"
+    " alvo TEXT NOT NULL, criado TEXT NOT NULL, quem TEXT NOT NULL, PRIMARY KEY (sha256, tipo, alvo))",
 )
 _INDICES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS eventos_externo ON eventos (fonte, id_externo) WHERE id_externo IS NOT NULL",
