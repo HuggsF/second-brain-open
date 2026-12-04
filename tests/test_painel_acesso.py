@@ -217,3 +217,19 @@ def test_corpo_nao_escolhe_ator(painel_com_demanda):
     r = cliente.post(f"/api/demandas/{did}/cancelar", json={"motivo": "x", "ator": "painel:mantenedor:outra@exemplo.test"})
     assert r.status_code == 200, r.text
     assert svc.get_demand(did).agent_history[-1]["agent_id"] == "painel:colaboradora:pessoa@exemplo.test"
+
+
+def test_troca_das_chaves_no_meio_da_leitura_nao_vira_500():
+    """Outra requisição troca o dicionário entre a checagem do `kid` e a leitura: nada de KeyError (500)."""
+    t = [0.0]
+    chaves = ChavesAccess(buscar=lambda: {"keys": [_jwk()]}, ttl=10, intervalo_busca=60, relogio=lambda: t[0])
+    chaves.chave(KID)
+
+    class TrocaAoConsultar(dict):
+        def __contains__(self, kid):
+            chaves._chaves = {}  # a atualização concorrente chega agora
+            return super().__contains__(kid)
+
+    chaves._chaves = TrocaAoConsultar(chaves._chaves)
+    t[0] = 20  # TTL vencido, mas ainda dentro do intervalo entre buscas: não tenta de novo
+    assert chaves.chave(KID) is not None

@@ -68,9 +68,10 @@ class ChavesAccess:
             falhou = not self._atualizar()
             if falhou and not self._chaves:
                 raise AcessoNegado(503, "chaves do Access indisponíveis")
-        if kid not in self._chaves:
+        chave = self._chaves.get(kid)  # uma leitura só: uma atualização concorrente pode trocar o dicionário
+        if chave is None:
             raise AcessoNegado(401, "chave desconhecida")
-        return self._chaves[kid]
+        return chave
 
 
 def ler_mapa(caminho: Path) -> Dict[str, Papel]:
