@@ -22,7 +22,7 @@ coletor). As fases 4 e 5 entram só se as anteriores passarem nos critérios de 
 ## Solução
 
 - O vault privado é a memória única: vagas, histórias, voz, decisões e diário viram notas.
-- O HuggsOS é o painel, uma interface própria. Cada assistente é um agente com instruções e ferramentas próprias: **Diário**
+- O HuggsOS é o painel, uma interface própria. Cada assistente é um agente com instruções e ferramentas próprias: **Huggs Central** (antes Diário)
   (decisões e notas do dia), **Vagas** (radar, triagem, currículo por vaga), **Growth** (posts, histórias,
   voz) e **Comunicação** (triagem de mensagens e rascunhos de resposta).
 - Os bots leem e propõem pelo servidor MCP do cérebro, que passa pela política central e pelo orçamento.

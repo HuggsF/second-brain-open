@@ -34,7 +34,7 @@ login do Cloudflare Access. Cada assistente é um endpoint AG-UI com instruçõe
 privado e só com as ferramentas do servidor MCP do cérebro (ADR-005).
 
 **R5. Assistentes.**
-- **Diário:** registra decisões e notas do dia como propostas; responde "o que decidi sobre X".
+- **Huggs Central** (antes Diário): chat padrão do Telegram; registra decisões e notas do dia como propostas, responde "o que decidi sobre X", abre demandas e diz o estado delas (ADR-009).
 - **Vagas:** mantém o estado de cada vaga no vault (encontrada, triada, candidatura, entrevista,
   encerrada), monta a triagem e pede o currículo sob medida; não se candidata.
 - **Growth:** rascunha posts a partir do banco de histórias e do perfil de voz; não publica.
@@ -53,7 +53,7 @@ e mensal; com orçamento estourado, a resposta é recusada com motivo (comportam
 - **CA1.** Com as duas variáveis apontando para um diretório temporário, `cli.py status` lê o perfil e o
   vault de lá; `git status` do repositório continua limpo.
 - **CA2.** Os testes do servidor MCP cobrem cada ferramenta, a recusa pela política e o `task_id` opcional.
-- **CA3.** No painel, o bot Diário responde a uma pergunta com a fonte da nota e grava uma proposta que
+- **CA3.** No painel, o bot Huggs Central responde a uma pergunta com a fonte da nota e grava uma proposta que
   aparece em `listar_propostas`.
 - **CA4.** Um pedido ao bot Comunicação para enviar uma mensagem termina em rascunho, nunca em envio.
 - **CA5.** O coletor do WhatsApp roda contra a instância local, grava só propostas e não grava nenhuma

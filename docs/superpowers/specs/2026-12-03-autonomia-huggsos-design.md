@@ -60,7 +60,7 @@ A qualidade não pode depender de um carimbo. Por isso o desenho segue três ide
 - Só loopback ou socket Unix; nada em 0.0.0.0; nada no ufw, no firewall da Hostinger ou na Cloudflare.
 - Provedor pago só com ZDR e sem coleta. O modelo local do VPS é o padrão onde servir. Hoje é
   `qwen2.5:3b`, numa máquina com 8 GB de RAM, 2 CPUs e sem GPU.
-- O orquestrador manda as fases só aos donos de `HUGGSOS_DONOS`. O Diário (Haiku pela assinatura, sem ZDR) pode
+- O orquestrador manda as fases só aos donos de `HUGGSOS_DONOS`. O Huggs Central, antes Diário (Haiku pela assinatura, sem ZDR) pode
   ver demandas e dados pessoais por decisão do mantenedor de 04/12 (ADR-009 da ficha).
 - Sudo no VPS só depois do "pode" do mantenedor pelo Telegram (`confirmacao pedir`), com o script mostrado.
 - Nunca o valor de uma credencial em arquivo, commit, log ou resposta.
@@ -223,7 +223,7 @@ descoberta, política e orquestrador leem antes de cada volta.
   5. Arquivista.
 
   Os revisores Claude e Gemini entram com a Fase 0 e são juízes, não donos.
-- **O Diário vê demandas (ADR-009, 04/12).** Roda sem ZDR, e o mantenedor aceitou; nada irreversível vira
+- **O Huggs Central vê demandas (ADR-009, 04/12).** Roda sem ZDR, e o mantenedor aceitou; nada irreversível vira
   ferramenta dele.
 - **Modelo do dono até a Fase 0.** Usa um modelo local no OpenBot, se o OpenBot aceitar modelo local por
   agente; isso será verificado no plano. Se não aceitar, o Esteira fica desligado, e o motor para antes de
@@ -233,7 +233,7 @@ descoberta, política e orquestrador leem antes de cada volta.
 - O MCP `cerebro` ganha `abrir_demanda(titulo, descricao)` e `estado_demanda(id)`; nada irreversível vira
   ferramenta. A unidade do `cerebro-mcp` passa a ser versionada.
 - **Roteamento na ponte.** A ponte roteia por `@prefixo`, com o mapa num arquivo de configuração no VPS:
-  - sem prefixo, vai ao Diário;
+  - sem prefixo, vai ao Huggs Central;
   - prefixo desconhecido devolve a lista;
   - a regra de não repetir a resposta anterior vale por agente.
 
@@ -291,7 +291,7 @@ não por fase.
   - organização na API da Anthropic com ZDR ligado (via vendas);
   - Vertex AI com cache desligado, `store=false` e sem grounding.
 
-  Sem a Fase 0 não há juiz, e só `correcao_direta` com teste provado entra no lote. O Diário hoje roda com a
+  Sem a Fase 0 não há juiz, e só `correcao_direta` com teste provado entra no lote. O Huggs Central hoje roda com a
   assinatura do mantenedor, que não é ZDR.
 - Criar os agentes no OpenBot pela interface web (posso fazer pelo Chrome dele). Primeiro só o Esteira.
 - Credencial de push no VPS para o executor abrir PR.

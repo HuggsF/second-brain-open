@@ -35,3 +35,4 @@ A exigência de ZDR continua para:
   seguem o mesmo caminho quando passarem pelo Diário.
 - Se a assinatura mudar de termos, ou se o Diário passar a ver dados de terceiros que não aceitem isso,
   esta decisão volta a ser discutida.
+- Em 04/12 o Diário foi renomeado para Huggs Central no OpenBot; o relay não depende do nome.
