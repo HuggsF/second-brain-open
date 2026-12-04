@@ -1,4 +1,5 @@
 """Lançador de sessões: o protocolo (`atender`), o token lido do arquivo e a ida e volta pelo socket Unix."""
+import io
 import json
 import socket
 import subprocess
@@ -141,6 +142,42 @@ def test_montar_servico_usa_huggsos_repo_e_le_o_token_na_hora(tmp_path, repo, mo
         s.token()
     (tmp_path / "claude-token").write_text(TOKEN + "\n")
     assert s.token() == TOKEN
+
+
+def test_valor_nao_hashavel_ou_base_perigosa_da_pedido_invalido(tmp_path, repo):
+    s = _servico(tmp_path, repo)
+    for pedido in ({"pedido": []}, {"pedido": {}}, {"pedido": "abrir", "projeto": "huggsos", "base": ""},
+                   {"pedido": "abrir", "projeto": "huggsos", "base": "--orphan"}):
+        assert list(lancador.atender(s, pedido)) == [{"erro": "pedido_invalido"}]
+    assert not (tmp_path / "sessoes" / "worktrees").exists()
+
+
+def test_falha_inesperada_vira_interno_sem_detalhe(tmp_path, repo, caplog):
+    s = _servico(tmp_path, repo)
+    assert list(lancador.atender(s, {"pedido": "abrir", "projeto": "huggsos", "base": "nao-existe"})) == \
+        [{"erro": "interno"}]
+    sessao = _abrir(s)
+
+    def parar(nome):
+        raise subprocess.TimeoutExpired(["podman", "stop", TOKEN], 30)
+    s.executor.parar = parar
+    assert list(lancador.atender(s, {"pedido": "interromper", "sessao": sessao})) == [{"erro": "interno"}]
+    assert TOKEN not in caplog.text
+
+
+def test_ler_pedido_limitado(monkeypatch):
+    monkeypatch.setattr(lancador, "MAX_PEDIDO", 16)
+    assert lancador.ler_pedido(io.BytesIO(b'{"pedido":"x"}\n')) == {"pedido": "x"}
+    assert lancador.ler_pedido(io.BytesIO(b'{"pedido":"' + b"x" * 40 + b'"}\n')) is None
+    assert lancador.ler_pedido(io.BytesIO(b"nao json\n")) is None
+    assert lancador.ler_pedido(io.BytesIO(b"")) is None
+
+
+def test_resposta_sem_linha_terminal_levanta():
+    assert list(cliente.respostas([b'{"sessao":"a"}\n', b'{"fim":true}\n', b'{"x":1}\n'])) == \
+        [{"sessao": "a"}, {"fim": True}]
+    with pytest.raises(cliente.RespostaIncompleta):
+        list(cliente.respostas([b'{"tipo":"texto"}\n']))
 
 
 @pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="sem socket Unix nesta plataforma")

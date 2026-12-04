@@ -4,7 +4,20 @@ from __future__ import annotations
 import json
 import socket
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator
+
+
+class RespostaIncompleta(Exception):
+    """A conexão fechou antes de `fim` ou `erro`."""
+
+
+def respostas(linhas: Iterable[bytes]) -> Iterator[dict]:
+    for linha in linhas:
+        resposta = json.loads(linha)
+        yield resposta
+        if "fim" in resposta or "erro" in resposta:
+            return
+    raise RespostaIncompleta("o lançador fechou a conexão sem fim nem erro")
 
 
 def pedir(caminho_socket: Path, pedido: dict) -> Iterator[dict]:
@@ -13,8 +26,4 @@ def pedir(caminho_socket: Path, pedido: dict) -> Iterator[dict]:
         with con.makefile("rwb") as f:
             f.write(json.dumps(pedido, ensure_ascii=False).encode("utf-8") + b"\n")
             f.flush()
-            for linha in f:
-                resposta = json.loads(linha)
-                yield resposta
-                if "fim" in resposta or "erro" in resposta:
-                    return
+            yield from respostas(f)

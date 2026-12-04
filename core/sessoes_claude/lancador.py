@@ -18,6 +18,9 @@ from core.sessoes_claude.servico import SemToken, SessaoInexistente, SessaoOcupa
 
 PROJETOS = ("huggsos",)
 FIM = {"fim": True}
+INTERNO = {"erro": "interno"}
+MAX_PEDIDO = 1 << 20
+ESPERA_PEDIDO_S = 10
 _CODIGOS = ((SessaoOcupada, "ocupado"), (SessaoInexistente, "inexistente"), (SemToken, "sem_token"))
 _CAMPOS = {"abrir": {"projeto": str, "base": str}, "mensagem": {"sessao": str, "texto": str},
            "interromper": {"sessao": str}, "eventos": {"sessao": str, "desde": int}}
@@ -44,8 +47,24 @@ def montar_servico(db_path: Path, raiz: Path, caminho_token: Path) -> ServicoSes
 
 
 def _valido(pedido) -> bool:
-    campos = _CAMPOS.get(pedido.get("pedido")) if isinstance(pedido, dict) else None
-    return campos is not None and all(type(pedido.get(k)) is t for k, t in campos.items())
+    if not isinstance(pedido, dict) or not isinstance(pedido.get("pedido"), str):
+        return False
+    campos = _CAMPOS.get(pedido["pedido"])
+    if campos is None or not all(type(pedido.get(k)) is t for k, t in campos.items()):
+        return False
+    base = pedido.get("base")
+    return base is None or (bool(base) and not base.startswith("-"))  # `base` vira argumento do git
+
+
+def ler_pedido(f) -> dict | None:
+    """A primeira linha, limitada a MAX_PEDIDO bytes; None se não for um JSON inteiro."""
+    linha = f.readline(MAX_PEDIDO)
+    if not linha.endswith(b"\n") and len(linha) >= MAX_PEDIDO:
+        return None
+    try:
+        return json.loads(linha)
+    except ValueError:
+        return None
 
 
 def atender(servico: ServicoSessoes, pedido: dict) -> Iterator[dict]:
@@ -69,6 +88,10 @@ def atender(servico: ServicoSessoes, pedido: dict) -> Iterator[dict]:
     except tuple(e for e, _ in _CODIGOS) as exc:
         yield {"erro": next(c for e, c in _CODIGOS if isinstance(exc, e))}
         return
+    except Exception as exc:  # só o tipo: a mensagem pode trazer caminho ou segredo
+        log.warning("pedido falhou: %s", type(exc).__name__)
+        yield INTERNO
+        return
     yield FIM
 
 
@@ -87,14 +110,20 @@ def servir(caminho_socket: Path, servico: ServicoSessoes) -> None:
         while True:
             con, _ = srv.accept()
             with con, con.makefile("rwb") as f:
+                terminou = False
                 try:
-                    linha = f.readline()
-                    try:
-                        pedido = json.loads(linha)
-                    except ValueError:
-                        pedido = None
+                    con.settimeout(ESPERA_PEDIDO_S)  # só a leitura do pedido; a resposta pode demorar
+                    pedido = ler_pedido(f)
+                    con.settimeout(None)
                     for resposta in atender(servico, pedido):
                         f.write(json.dumps(resposta, ensure_ascii=False).encode("utf-8") + b"\n")
                         f.flush()
+                        terminou = "fim" in resposta or "erro" in resposta
                 except Exception as exc:  # cliente que caiu ou falha inesperada não derruba o lançador
                     log.warning("pedido interrompido: %s", type(exc).__name__)
+                    if not terminou:
+                        try:
+                            f.write(json.dumps(INTERNO).encode("utf-8") + b"\n")
+                            f.flush()
+                        except Exception:
+                            pass  # o cliente já foi embora
