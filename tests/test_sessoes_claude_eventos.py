@@ -30,7 +30,7 @@ class TraduzirTest(unittest.TestCase):
     def test_cota_traz_tipo_volta_e_utilizacao(self):
         cota = _eventos("conversa_simples")[2]
         self.assertEqual(cota.dados["tipo"], "five_hour")
-        self.assertEqual(cota.dados["volta"], 1796416200)
+        self.assertEqual(cota.dados["volta"], "2026-12-04T20:30:00+00:00")
         self.assertEqual(cota.dados["utilizacao"], {"five_hour": 0.05, "seven_day": 0.04})
         self.assertFalse(cota.final)
 
@@ -73,7 +73,13 @@ class TraduzirTest(unittest.TestCase):
         e = traduzir(_linha(type="rate_limit_event", rate_limit_info=info, session_id="s"))
         self.assertEqual(e.tipo, "limite_uso")
         self.assertTrue(e.final)
-        self.assertEqual(e.dados["volta"], 1796416200)
+        self.assertEqual(e.dados["volta"], "2026-12-04T20:30:00+00:00")  # epoch vira ISO-8601 UTC
+
+    def test_rate_limit_allowed_e_allowed_warning_viram_cota_nao_final(self):
+        for status in ("allowed", "allowed_warning", "algo_novo"):
+            info = {"status": status, "resetsAt": 1796416200, "rateLimitType": "five_hour"}
+            e = traduzir(_linha(type="rate_limit_event", rate_limit_info=info, session_id="s"))
+            self.assertEqual((e.tipo, e.final), ("cota", False), status)
 
     def test_resultado_de_ferramenta_corta_em_4000(self):
         bloco = {"type": "tool_result", "content": "a" * 5000, "tool_use_id": "t"}
