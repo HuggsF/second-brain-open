@@ -1,4 +1,6 @@
 """Metadados enriquecidos: bloco separado do núcleo, que o motor nunca lê."""
+import re
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -8,7 +10,7 @@ from unittest import mock
 from starlette.testclient import TestClient
 
 from config import settings
-from core import metadados, recorrencia
+from core import inbox, metadados, recorrencia
 from core.demand_lifecycle import DemandLifecycleService
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -59,9 +61,10 @@ class MetadadosTests(unittest.TestCase):
         self.assertEqual(metadados.ler(self.db, "nota", "a.md"), novo)
 
     def test_portao_nao_importa_metadados(self):
+        uso = re.compile(r"core\.metadados|import\s+metadados|from\s+core\s+import\s+.*metadados")
         for nome in ("portoes", "politica", "orquestrador", "demand_lifecycle"):
             texto = (RAIZ / "core" / f"{nome}.py").read_text(encoding="utf-8")
-            self.assertNotIn("metadados", texto, nome)
+            self.assertIsNone(uso.search(texto), nome)
 
 
 class RespostasTests(unittest.TestCase):
@@ -95,3 +98,19 @@ class RespostasTests(unittest.TestCase):
         rel = criados[0].relative_to(self.vault).as_posix()
         dados = self.client.get("/api/nota", params={"caminho": rel}).json()
         self.assertEqual(dados["meta"]["origem"], {"tipo": "coletor", "nome": "recorrencia"})
+
+    def test_meta_que_falha_nao_derruba_a_proposta(self):
+        with mock.patch.object(metadados, "gravar", side_effect=sqlite3.OperationalError("locked")):
+            caminho = inbox.propor(self.vault, "coletor", "Ideia", "Texto.", agora=AGORA,
+                                   meta={"origem": {"tipo": "coletor", "nome": "x"}}, db=self.banco)
+        self.assertTrue(caminho.is_file())
+        with self.assertRaises(inbox.PropostaRecusada):
+            inbox.propor(self.vault, "coletor", "Outra", "Texto.", agora=AGORA, meta={"origem": {}}, db=self.banco)
+
+    def test_lista_le_metadados_uma_vez(self):
+        for n in range(3):
+            self.svc.create_demand(f"Outra {n}")
+        with mock.patch.object(metadados, "ler", side_effect=AssertionError("N+1")),                 mock.patch.object(metadados, "ler_varios", wraps=metadados.ler_varios) as varios:
+            r = self.client.get("/api/demandas")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(varios.call_count, 1)

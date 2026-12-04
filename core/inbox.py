@@ -6,6 +6,7 @@ sobrescreve arquivo, apaga arquivo ou escreve fora de `inbox/`.
 from __future__ import annotations
 
 import re
+import sys
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
@@ -88,8 +89,12 @@ def propor(vault: Path, origem: str, titulo: str, corpo: str, trecho: Optional[s
             with destino.open("x", encoding="utf-8", newline="\n") as arquivo:
                 arquivo.write(texto)
             if meta is not None:
-                from config import settings
-                metadados.gravar(db or settings.demands_db, "nota", destino.relative_to(vault).as_posix(), meta, agora)
+                try:
+                    from config import settings
+                    metadados.gravar(db or settings.demands_db, "nota", destino.relative_to(vault).as_posix(),
+                                     meta, agora)
+                except Exception as exc:  # meta só enfeita: a proposta já existe e não pode repetir
+                    print(f"aviso: meta da proposta não gravado ({type(exc).__name__})", file=sys.stderr)
             return destino
         except FileExistsError:
             continue

@@ -242,13 +242,15 @@ def _projeto_da_demanda(d: Demand) -> Optional[str]:
     return projeto if isinstance(projeto, str) and projeto else None
 
 
-def _cartao(d: Demand) -> Dict[str, Any]:
+def _cartao(d: Demand, metas: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`metas` (id -> meta, de uma leitura só) evita uma conexão por cartão nas listas."""
     bloqueada = d.phase == Phase.BLOCKED
     return {"id": d.id, "titulo": d.title, "fase": d.phase.value, "dias": d.days_in_current_phase,
             "selo": d.phase_age_badge, "bloqueada": bloqueada,
             "aguardando": (d.blocked_metadata or {}).get("waiting_on", "") if bloqueada else "",
             "projeto": _projeto_da_demanda(d), "prioridade": d.priority,
-            "meta": metadados.ler(settings.demands_db, "demanda", d.id)}
+            "meta": (metas.get(d.id) if metas is not None
+                     else metadados.ler(settings.demands_db, "demanda", d.id))}
 
 
 NOMES_ARTEFATO = {
@@ -407,7 +409,9 @@ async def demandas(request: Request) -> JSONResponse:
         return JSONResponse({"erro": f"fase desconhecida: {fase}"}, status_code=400)
     fases: Dict[str, list] = {f.value: [] for f in Phase}
     fichas_vistas: Dict[Optional[str], bool] = {}
-    for d in _todas_demandas():
+    todas = _todas_demandas()
+    metas = metadados.ler_varios(settings.demands_db, "demanda", [d.id for d in todas])
+    for d in todas:
         if (filtro and _projeto_da_demanda(d) != filtro) or (fase and d.phase.value != fase):
             continue
         projeto = _projeto_da_demanda(d)
@@ -415,7 +419,7 @@ async def demandas(request: Request) -> JSONResponse:
             fichas_vistas[projeto] = acesso.ve_demanda(request.state.identidade, projeto, _ficha_dados(projeto))
         if not fichas_vistas[projeto]:
             continue
-        fases[d.phase.value].append(_cartao(d))
+        fases[d.phase.value].append(_cartao(d, metas))
     return JSONResponse({"fases": fases})
 
 
@@ -658,20 +662,22 @@ def _responder_acao(conf_db, conf, codigo: str, resposta, corpo, quem: str) -> J
 
 # -- execuções do agente (Fase 5) ----------------------------------------------------------------------------
 
-def _execucao_json(ex, criada: str, atualizada: str) -> Dict[str, Any]:
+def _execucao_json(ex, criada: str, atualizada: str, metas: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     cp = ex.checkpoint
     historico = [{k: v for k, v in h.items() if k in ("volta", "pensamento", "acao", "ferramenta", "argumentos",
                                                        "observacao", "resposta")} for h in cp.get("historico", [])]
     return {"id": ex.id, "tipo": ex.tipo, "demanda": ex.demanda, "estado": ex.estado.value, "motivo": ex.motivo,
             "objetivo": str(cp.get("objetivo") or ""), "historico": historico, "criada": criada,
             "parado": (cp.get("_parado") or {}).get("passo") if ex.estado.value == "aguardando_aprovacao" else None,
-            "atualizada": atualizada, "meta": metadados.ler(settings.demands_db, "execucao", str(ex.id))}
+            "atualizada": atualizada, "meta": (metas.get(str(ex.id)) if metas is not None
+                                       else metadados.ler(settings.demands_db, "execucao", str(ex.id)))}
 
 
 @so_mantenedor
 async def execucoes(request: Request) -> JSONResponse:
     lista = Execucoes(settings.demands_db).listar(50)
-    return JSONResponse({"execucoes": [_execucao_json(*item) for item in lista]})
+    metas = metadados.ler_varios(settings.demands_db, "execucao", [str(item[0].id) for item in lista])
+    return JSONResponse({"execucoes": [_execucao_json(*item, metas) for item in lista]})
 
 
 @so_mantenedor
