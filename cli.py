@@ -1448,6 +1448,9 @@ def lote_grupo():
     """Lote de merge (Fase 7): aplica o item que o mantenedor aprovou no pedido do digest."""
 
 
+_LOTE_AVISADO: set = set()  # o despachante chama a cada ciclo: o mesmo aviso de configuração sai uma vez por processo
+
+
 def _aplicar_lote(relatar) -> dict:
     """Merge, suíte, push e deploy das confirmações aprovadas; desligado ou sem configuração, só registra."""
     from datetime import datetime, timezone
@@ -1462,7 +1465,10 @@ def _aplicar_lote(relatar) -> dict:
         deploy = False
     deploy_ok = deploy is None or (isinstance(deploy, list) and deploy and all(isinstance(x, str) for x in deploy))
     if cfg is None or not deploy_ok:
-        relatar("lote sem configuração: HUGGSOS_REPO, HUGGSOS_TESTES e HUGGSOS_DEPLOY (opcional) em lista JSON")
+        aviso = "lote sem configuração: HUGGSOS_REPO, HUGGSOS_TESTES e HUGGSOS_DEPLOY (opcional) em lista JSON"
+        if aviso not in _LOTE_AVISADO:
+            _LOTE_AVISADO.add(aviso)
+            relatar(aviso)
         return {}
     return merge_lote.aplicar_aprovadas(settings.demands_db, datetime.now(timezone.utc), repo=cfg["repo"],
                                         principal=cfg["base"], deploy=deploy, comando_testes=cfg["comando_testes"],

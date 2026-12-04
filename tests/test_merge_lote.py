@@ -202,6 +202,8 @@ def _cli(db, *args):
 
 
 def test_cli_lote_aplicar(db, repo, monkeypatch):
+    import cli
+    monkeypatch.setattr(cli, "_LOTE_AVISADO", set())
     _item(db, repo, "DEM-001")
     _responder(db, merge_lote.pedir(db, AGORA)["DEM-001"])
     monkeypatch.setenv("HUGGSOS_MERGE_LOTE", "0")
@@ -263,3 +265,13 @@ def test_deploy_que_falha_depois_do_push_tem_estado_proprio(db, repo, tmp_path):
     _responder(db, merge_lote.pedir(db, AGORA)["DEM-001"])
     assert _aplicar(db, repo, [PY, "-c", "raise SystemExit(1)"]) == {"DEM-001": "deploy_falhou"}
     assert "Merge branch 'demanda/DEM-001'" in git(tmp_path / "remoto.git", "log", "-1", "--format=%s", "main")
+
+
+def test_lote_sem_configuracao_avisa_uma_vez_por_processo(db, monkeypatch):
+    import cli
+    monkeypatch.setattr(cli, "_LOTE_AVISADO", set())
+    monkeypatch.delenv("HUGGSOS_REPO", raising=False)
+    avisos = []
+    for _ in range(3):
+        assert cli._aplicar_lote(avisos.append) == {}
+    assert len(avisos) == 1 and "sem configuração" in avisos[0]
