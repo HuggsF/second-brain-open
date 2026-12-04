@@ -204,6 +204,12 @@ def registrar_custo_assinatura(
         paid_equivalent_usd=paid_equivalent_usd, ts=ts)])[0]
 
 
+def _conectar(db_path: str | Path, **kw) -> sqlite3.Connection:
+    """Abre o banco criando antes a pasta dele (instalação nova ainda não tem ``.runtime/``)."""
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(str(db_path), **kw)
+
+
 def registrar_custos_assinatura(db_path: str | Path, linhas: list[dict]) -> list[bool]:
     """Lote de :func:`registrar_custo_assinatura` numa conexão e numa transação.
 
@@ -212,7 +218,7 @@ def registrar_custos_assinatura(db_path: str | Path, linhas: list[dict]) -> list
     """
     if not linhas:
         return []
-    conn = sqlite3.connect(str(db_path), timeout=5)
+    conn = _conectar(db_path, timeout=5)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(_CREATE_TABLE)
@@ -239,7 +245,7 @@ def equivalente_por_trace(db_path: str | Path, trace_ids: list[str]) -> dict[str
     ids = _ids_validos(trace_ids)
     if not ids:
         return {}
-    conn = sqlite3.connect(str(db_path), timeout=5)
+    conn = _conectar(db_path, timeout=5)
     try:
         conn.execute(_CREATE_TABLE)
         marcadores = ",".join("?" for _ in ids)
@@ -259,7 +265,7 @@ def registrar_gasto_do_papel(db_path: str | Path, papel: str, usd: float, trace_
     """Grava no custo geral o gasto de um papel (sender ``papel:<papel>``); conta também no teto do dia e do mês."""
     if usd < 0:
         raise ValueError("usd deve ser >= 0")
-    conn = sqlite3.connect(str(db_path), timeout=5)
+    conn = _conectar(db_path, timeout=5)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(_CREATE_TABLE)
@@ -278,7 +284,7 @@ def restante_do_papel(db_path: str | Path, config: BudgetConfig, papel: str, ago
     if papel == "mantenedor":
         return None
     dia = agora.astimezone(timezone.utc).strftime("%Y-%m-%d")
-    conn = sqlite3.connect(str(db_path), timeout=5)
+    conn = _conectar(db_path, timeout=5)
     try:
         conn.execute(_CREATE_TABLE)
         gasto = conn.execute("SELECT COALESCE(SUM(actual_usd), 0.0) FROM cost_log WHERE sender = ? AND ts >= ? AND ts < ?",
@@ -314,7 +320,7 @@ class BudgetTracker:
         return self._config
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        conn = _conectar(self._db_path, check_same_thread=False)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=5000")
         return conn

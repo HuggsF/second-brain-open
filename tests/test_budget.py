@@ -511,3 +511,15 @@ def test_registrar_custos_assinatura_em_lote_numa_conexao(tmp_path, monkeypatch)
     assert len(conexoes) == 1
     monkeypatch.setattr(budget.sqlite3, "connect", original)
     assert equivalente_por_trace(db, ["t"]) == {"t": 1.0}
+
+
+def test_pasta_do_banco_e_criada_quando_nao_existe(tmp_path):
+    from datetime import datetime, timezone
+    from core.budget import BudgetConfig, BudgetTracker, registrar_gasto_do_papel, restante_do_papel
+    agora = datetime.now(timezone.utc)
+    cfg = BudgetConfig()
+    BudgetTracker(tmp_path / "a" / ".runtime" / "budget.db", cfg).close()
+    db = tmp_path / "b" / ".runtime" / "budget.db"
+    assert registrar_gasto_do_papel(db, "colaboradora", 0.1, "t1", agora)
+    db2 = tmp_path / "c" / ".runtime" / "budget.db"
+    assert restante_do_papel(db2, cfg, "colaboradora", agora) is not None
