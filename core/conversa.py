@@ -4,13 +4,14 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, Optional
 
 from core.acesso import Identidade
-from core.retriever import BrainRetriever
+from core.retriever import BrainRetriever, gerador_do_perfil
 
 
 def responder(pergunta: str, contexto: Optional[str], ident: Identidade, *, retriever=None,
               pastas: Iterable[str] = ()) -> Dict[str, Any]:
     """`pastas`: pastas (relativas ao vault) dos projetos visíveis; quem não é mantenedor só busca nelas."""
-    retriever = retriever or BrainRetriever()
+    # o custo entra uma vez no orçamento, já como `papel:<papel>` (é o que o teto do papel soma)
+    retriever = retriever or BrainRetriever(generator=gerador_do_perfil(f"papel:{ident.papel}"))
     aceita = None
     if ident.papel != "mantenedor":
         prefixos = tuple(p.strip("/").replace("\\", "/") + "/" for p in pastas)

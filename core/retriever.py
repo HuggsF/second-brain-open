@@ -21,7 +21,12 @@ SISTEMA = (
 )
 
 
-def _profile_generator(system: str, user: str) -> AnswerResult:
+def gerador_do_perfil(sender: str = "retriever") -> Callable[[str, str], AnswerResult]:
+    """Gerador pela cadeia do perfil; o custo entra no orçamento uma vez só, com este `sender`."""
+    return lambda system, user: _profile_generator(system, user, sender)
+
+
+def _profile_generator(system: str, user: str, sender: str = "retriever") -> AnswerResult:
     """Gera pela cadeia do perfil ativo, com o orçamento dele; perfil ilegível vira `model_error`."""
     from core.local_tasks.profile import load_profile
     try:
@@ -30,14 +35,18 @@ def _profile_generator(system: str, user: str) -> AnswerResult:
         return AnswerResult("model_error", None, "profile_not_found", None,
                             CostRecord(model=settings.chat_model, tier="deterministic", tokens_in=0,
                                        tokens_out=0, ms=0, paid_equivalent_usd=0.0))
-    return generate_answer(system, user, profile=profile, budget_tracker=default_budget_tracker(profile))
+    return generate_answer(system, user, profile=profile, budget_tracker=default_budget_tracker(profile),
+                           sender=sender)
 
 
 class BrainRetriever:
     def __init__(self, *, store: Optional[IndiceTexto] = None, vault_dir: Optional[Path] = None,
-                 generator: Optional[Callable[[str, str], AnswerResult]] = None):
+                 generator: Optional[Callable[[str, str], AnswerResult]] = None,
+                 fichas_dir: Optional[Path] = None):
         self.store = store if store is not None else IndiceTexto()
         self.vault_dir = Path(vault_dir) if vault_dir is not None else settings.vault_dir
+        # fichas ficam fora do vault e entram no índice como `fichas/<slug>/...`; vale o das configurações só com o vault padrão
+        self.fichas_dir = fichas_dir if fichas_dir is not None else (settings.fichas_dir if vault_dir is None else None)
         # generator(sistema, usuario) -> AnswerResult; padrão: cadeia de provedores do perfil ativo.
         self.generator = generator if generator is not None else _profile_generator
 
@@ -58,7 +67,10 @@ class BrainRetriever:
         limite de trechos por documento da busca, e tambem desliga o gate de entidade. Com `entity_gate`, nome proprio da pergunta ausente do vault zera
         a selecao e vira aviso em `gaps`.
         """
-        unknown = (unknown_entities(user_question, vault_vocabulary(self.vault_dir))
+        vocabulario = vault_vocabulary(self.vault_dir)
+        if self.fichas_dir is not None:
+            vocabulario = vocabulario | vault_vocabulary(self.fichas_dir)
+        unknown = (unknown_entities(user_question, vocabulario)
                    if apply_floor and entity_gate else [])
         raw_hits = self.store.buscar(
             user_question,
@@ -85,7 +97,7 @@ class BrainRetriever:
             )
         else:
             hits = raw_hits[:limit]
-        citations = build_citations(hits, self.vault_dir)
+        citations = build_citations(hits, self.vault_dir, self.fichas_dir)
 
         context_parts = []
         sources = []

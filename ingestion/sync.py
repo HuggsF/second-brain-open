@@ -13,7 +13,7 @@ from rich.console import Console
 
 from config import settings
 from core.chunker import MarkdownChunker
-from core.hasher import diferenca
+from core.hasher import arquivos_indexados, diferenca
 from core.indice_texto import IndiceTexto, eh_corrupcao, esquema_indice
 from core.sync_lock import sync_lock
 
@@ -42,10 +42,13 @@ class SyncEngine:
         lock_wait: float = 0.0,
         store: IndiceTexto | None = None,
         vault_dir: Path | None = None,
+        fichas_dir: Path | None = None,
     ):
         self.chunker = MarkdownChunker()
         self.store = store if store is not None else IndiceTexto()
         self.vault_dir = Path(vault_dir) if vault_dir is not None else settings.vault_dir
+        # sem vault explícito vale o das configurações, e com ele as fichas (que ficam fora do vault)
+        self.fichas_dir = fichas_dir if fichas_dir is not None else (settings.fichas_dir if vault_dir is None else None)
         self.lock_path = Path(lock_path)
         self.lock_wait = lock_wait
 
@@ -80,8 +83,7 @@ class SyncEngine:
         self._exigir_vault()
         itens = []
         ilegiveis = []
-        for file_path in sorted(self.vault_dir.rglob("*.md")):
-            rel_path = file_path.relative_to(self.vault_dir).as_posix()
+        for rel_path, file_path in arquivos_indexados(self.vault_dir, self.fichas_dir):
             try:
                 sha, chunks = self._read_and_chunk(file_path, rel_path)
             except (OSError, UnicodeDecodeError) as e:
@@ -152,7 +154,7 @@ class SyncEngine:
             return self._sync_reconstruindo(verbose)
 
     def _sync_incremental(self, verbose: bool) -> Dict[str, Any]:
-        added, modified, deleted = diferenca(self.vault_dir, self.store.manifesto())
+        added, modified, deleted = diferenca(self.vault_dir, self.store.manifesto(), self.fichas_dir)
         if not (added or modified or deleted):
             if verbose:
                 console.print("[green][OK] Vault já está 100% sincronizado. Nenhuma alteração detectada.[/green]")
@@ -174,8 +176,9 @@ class SyncEngine:
                 console.print(f"  [red][-] Removido do índice:[/red] {rel_path}")
 
         total_chunks_indexed = 0
+        rels = {p: r for r, p in arquivos_indexados(self.vault_dir, self.fichas_dir)}
         for file_path in added + modified:
-            rel_path = file_path.relative_to(self.vault_dir).as_posix()
+            rel_path = rels[file_path]
             try:
                 sha, chunks = self._read_and_chunk(file_path, rel_path)
             except (OSError, UnicodeDecodeError) as e:

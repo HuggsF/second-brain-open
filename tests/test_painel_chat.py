@@ -1,5 +1,6 @@
 """Rota /api/chat do painel: só responde, com fontes, e o teto do papel vale antes de qualquer chamada paga."""
-import hashlib
+import sqlite3
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -10,18 +11,20 @@ from starlette.testclient import TestClient
 from config import settings
 from core.acesso import Identidade
 from core.budget import BudgetConfig, BudgetTracker, registrar_gasto_do_papel, restante_do_papel
-from core.chunker import MarkdownChunker
 from core.cost import CostRecord
 from core.indice_texto import IndiceTexto
+from core.local_tasks.ollama_client import Completion
+from core.local_tasks.providers import FallbackClient, ProviderSpec
 from core.local_tasks.answer import AnswerResult
 from core.retriever import BrainRetriever
+from ingestion.sync import SyncEngine
 
 MANTENEDOR = Identidade("mantenedor@exemplo.test", "mantenedor")
 COLABORADORA = Identidade("pessoa@exemplo.test", "colaboradora")
-NOTAS = {
-    "fichas/portal/ficha.md": "---\nslug: portal\nnome: Portal\npapeis: [colaboradora]\n---\n# Portal\n\n"
+FICHAS = {
+    "portal/ficha.md": "---\nslug: portal\nnome: Portal\npapeis: [colaboradora]\n---\n# Portal\n\n"
                               "## Fila\n\nPedidos do portal seguem a fila de despacho.\n",
-    "fichas/segredo/ficha.md": "---\nslug: segredo\nnome: Segredo\n---\n# Segredo\n\n"
+    "segredo/ficha.md": "---\nslug: segredo\nnome: Segredo\n---\n# Segredo\n\n"
                                "## Fila\n\nPedidos do segredo usam MARCAALHEIA na fila de despacho.\n",
 }
 
@@ -41,33 +44,36 @@ class Gerador:
         return AnswerResult("ok", "resposta fictícia", None, "p", _custo(self.usd))
 
 
+def _montar(tmp_path):
+    """Vault e fichas em pastas irmãs (como numa instalação real), indexados pelo sync de verdade."""
+    vault, fichas = tmp_path / "vault", tmp_path / "fichas"
+    (vault / "systems").mkdir(parents=True)
+    (vault / "systems" / "nota.md").write_text("# Nota\n\n## Fila\n\nTexto geral da base.\n", encoding="utf-8")
+    for rel, texto in FICHAS.items():
+        arq = fichas / rel
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(texto, encoding="utf-8")
+    (fichas / "_modelos").mkdir()
+    (fichas / "_modelos" / "ficha.md").write_text("# Modelo\n\nPedidos fila despacho modelo.\n", encoding="utf-8")
+    indice = IndiceTexto(tmp_path / "i.db")
+    SyncEngine(lock_path=tmp_path / "sync.lock", store=indice, vault_dir=vault, fichas_dir=fichas).sync_vault(
+        verbose=False)
+    return vault, fichas, indice
+
+
 @pytest.fixture
 def chat(tmp_path):
     from backend import painel_api
-    vault = tmp_path / "vault"
-    itens = []
-    for rel, texto in NOTAS.items():
-        arq = vault / rel
-        arq.parent.mkdir(parents=True, exist_ok=True)
-        arq.write_text(texto, encoding="utf-8")
-        raw = arq.read_bytes()
-        sha = hashlib.sha256(raw).hexdigest()
-        trechos = MarkdownChunker().chunk_bytes(raw, rel, vault)
-        for t in trechos:
-            t["metadata"]["doc_sha256"] = sha
-            t["metadata"]["space_id"] = "principal"
-        itens.append((rel, sha, trechos))
-    indice = IndiceTexto(tmp_path / "i.db")
-    indice.reconstruir(itens)
+    vault, fichas, indice = _montar(tmp_path)
     gerador = Gerador()
-    retriever = BrainRetriever(store=indice, vault_dir=vault, generator=gerador)
+    retriever = BrainRetriever(store=indice, vault_dir=vault, fichas_dir=fichas, generator=gerador)
     db = tmp_path / "budget.db"
     tracker = BudgetTracker(db, BudgetConfig(daily_usd=5.0, monthly_usd=50.0, colaboradora_dia_usd=0.05))
     trocas = [mock.patch.object(settings, "space_id", "principal"),
               mock.patch.object(settings, "retrieval_min_score", 0.0),
               mock.patch.object(settings, "retrieval_max_drop", 1.0),
               mock.patch.object(settings, "retrieval_max_per_doc", 1),
-              mock.patch.object(settings, "fichas_dir", vault / "fichas"),
+              mock.patch.object(settings, "fichas_dir", fichas),
               mock.patch.object(settings, "vault_dir", vault),
               mock.patch.object(settings, "demands_db", tmp_path / "demands.db"),
               mock.patch.object(painel_api, "_retriever", lambda: retriever),
@@ -89,8 +95,9 @@ def test_chat_responde_com_fontes(chat):
     j = r.json()
     assert j["resposta"] == "resposta fictícia"
     assert j["custo_usd"] == 0.01
-    assert {f["file_path"] for f in j["fontes"]} == {"fichas/portal/ficha.md", "fichas/segredo/ficha.md"}
+    assert {"fichas/portal/ficha.md", "fichas/segredo/ficha.md"} <= {f["file_path"] for f in j["fontes"]}
     assert len(gerador.chamadas) == 1
+    assert not any("modelos" in f["file_path"] for f in j["fontes"])
     # mantenedor não tem teto e o gasto dele não entra no teto da colaboradora
     assert restante_do_papel(db, BudgetConfig(colaboradora_dia_usd=0.05), "colaboradora",
                              datetime.now(timezone.utc)) == 0.05
@@ -113,9 +120,6 @@ def test_chat_colaboradora_nao_recebe_fonte_alheia(chat):
     assert len(gerador.chamadas) == 1
     assert "MARCAALHEIA" not in gerador.chamadas[0]
     assert "MARCAALHEIA" not in r.text
-    # o gasto foi para o teto do papel
-    assert restante_do_papel(db, BudgetConfig(colaboradora_dia_usd=0.05), "colaboradora",
-                             datetime.now(timezone.utc)) == pytest.approx(0.04)
 
 
 def test_chat_pergunta_vazia_400(chat):
@@ -124,3 +128,54 @@ def test_chat_pergunta_vazia_400(chat):
     for corpo in ({"pergunta": "  "}, {}, {"pergunta": "x" * 4001}):
         assert c.post("/api/chat", json=corpo).status_code == 400
     assert gerador.chamadas == []
+
+
+def test_chat_gasto_entra_uma_vez_como_papel(tmp_path, monkeypatch):
+    """Gerador de verdade (cliente falso): uma linha em cost_log, `papel:colaboradora`, e o teto passa a valer."""
+    from backend import painel_api
+    vault, fichas, indice = _montar(tmp_path)
+    db = tmp_path / "budget.db"
+    cfg = BudgetConfig(daily_usd=5.0, monthly_usd=50.0, colaboradora_dia_usd=0.000005)
+    tracker = BudgetTracker(db, cfg)
+    nuvem = ProviderSpec(kind="openai_compatible", name="nuvem", model="m", base_url="http://nuvem.invalid",
+                         api_key_env="CHAT_TEST_KEY", price={"input": 1.0, "output": 2.0})
+
+    class Cliente:
+        def chat(self, model, system, user, schema):
+            return Completion(text='{"answer": "ok"}', tokens_in=3, tokens_out=1, ms=1, model=model)
+
+    perfil = SimpleNamespace(name="t", local_model="m", timeout_seconds=30, retries=0, paid_reference={},
+                             providers=(nuvem,), keep_alive="1m", budget=cfg)
+    monkeypatch.setenv("CHAT_TEST_KEY", "x")
+    monkeypatch.setattr("core.local_tasks.profile.load_profile", lambda *a, **k: perfil)
+    monkeypatch.setattr("core.retriever.default_budget_tracker", lambda p: tracker)
+    monkeypatch.setattr("core.local_tasks.answer.build_client", lambda p: FallbackClient([(nuvem, Cliente())]))
+    monkeypatch.setattr("core.conversa.BrainRetriever", lambda **kw: BrainRetriever(
+        store=indice, vault_dir=vault, fichas_dir=fichas, **kw))
+    for nome, valor in (("space_id", "principal"), ("retrieval_min_score", 0.0), ("retrieval_max_drop", 1.0),
+                        ("retrieval_max_per_doc", 1), ("fichas_dir", fichas), ("vault_dir", vault),
+                        ("demands_db", tmp_path / "demands.db")):
+        monkeypatch.setattr(settings, nome, valor)
+    monkeypatch.setattr(painel_api, "_retriever", lambda: None)
+    monkeypatch.setattr(painel_api, "_orcamento", lambda: BudgetTracker(db, cfg))
+    monkeypatch.setattr(painel_api, "_db_orcamento", lambda: db)
+    c = TestClient(painel_api.criar_app(web_dir=tmp_path / "web", identificador=lambda t: COLABORADORA))
+    r = c.post("/api/chat", json={"pergunta": "pedidos fila despacho"})
+    assert r.status_code == 200 and r.json()["custo_usd"] > 0
+    linhas = sqlite3.connect(db).execute("select sender from cost_log").fetchall()
+    assert linhas == [("papel:colaboradora",)]
+    assert c.post("/api/chat", json={"pergunta": "pedidos fila despacho"}).status_code == 429
+    tracker.close()
+
+
+def test_sync_indexa_fichas_fora_do_vault(tmp_path):
+    _, _, indice = _montar(tmp_path)
+    arquivos = set(indice.manifesto())
+    assert {"systems/nota.md", "fichas/portal/ficha.md", "fichas/segredo/ficha.md"} == arquivos
+
+
+def test_nota_com_caminho_de_ficha_nao_abre_nem_escapa(chat):
+    cliente, *_ = chat
+    c = cliente(MANTENEDOR)
+    for caminho in ("fichas/portal/ficha.md", "fichas/../../segredo.md", "fichas/%2e%2e/x.md"):
+        assert c.get("/api/nota", params={"caminho": caminho}).status_code == 404

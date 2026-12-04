@@ -13,7 +13,6 @@ import os
 import re
 import sys
 import threading
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -38,14 +37,14 @@ from core import inbox, metadados
 from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
 from core.docs_registry import DocsRegistryError
-from core.budget import registrar_gasto_do_papel, restante_do_papel
+from core.budget import restante_do_papel
 from core.confirmacoes import CodigoInvalido, CodigoVencido, Confirmacoes, versao
 from core import briefing
 from core.nucleo import motor
 from core.nucleo.execucoes import Estado, Execucoes, TransicaoInvalida
 from core.eventos import Eventos
 from core.triagem import PROXIMA_FASE, Trilha, aprovar_triagem
-from core.vault_docs import DocError, resolve_relative
+from core.vault_docs import PREFIXO_FICHAS, DocError, fichas_fora, resolve_relative
 
 MAX_NOTA = 200_000
 WEB_DIR = Path(__file__).resolve().parent.parent / "painel" / "dist"
@@ -739,13 +738,14 @@ def _db_orcamento() -> Path:
 def _pastas_visiveis(ident: acesso.Identidade) -> list:
     """Pastas (relativas ao vault, como o índice as guarda) das fichas que o papel vê."""
     base = Path(settings.vault_dir).resolve()
+    fora = fichas_fora(base, settings.fichas_dir)  # fora do vault o índice as guarda como `fichas/<slug>`
     pastas = []
     for pasta in _fichas():
         if acesso.ve_projeto(ident, _campos(pasta / "ficha.md")[0]):
             try:
-                pastas.append(pasta.resolve().relative_to(base).as_posix())
+                pastas.append(PREFIXO_FICHAS + pasta.name if fora else pasta.resolve().relative_to(base).as_posix())
             except ValueError:
-                continue  # ficha fora do vault não está no índice
+                continue
     return pastas
 
 
@@ -774,8 +774,6 @@ async def chat(request: Request) -> JSONResponse:
             if restante is not None and restante <= 0:
                 return JSONResponse({"erro": "teto do chat atingido"}, status_code=429)
             r = conversa.responder(pergunta, contexto, ident, retriever=_retriever(), pastas=pastas)
-            if r["custo_usd"] > 0:
-                registrar_gasto_do_papel(db, ident.papel, r["custo_usd"], uuid.uuid4().hex, _agora())
             return JSONResponse({k: r[k] for k in ("resposta", "fontes", "custo_usd")})
         finally:
             if t is not None:
