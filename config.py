@@ -22,6 +22,8 @@ class Settings(BaseModel):
     # Fichas e banco de demandas: no repositório por padrão; uma instância pessoal aponta para fora (ADR-009).
     fichas_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_FICHAS_DIR", BASE_DIR / "fichas"))
     demands_db: Path = Field(default_factory=lambda: _caminho("BRAIN_DEMANDS_DB", BASE_DIR / ".runtime" / "demands.db"))
+    # Artefatos (imagens e PDFs anexados): blobs por sha256, fora do git.
+    artefatos_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_ARTEFATOS_DIR", BASE_DIR / ".runtime" / "artefatos"))
     # Perfis: `profiles/` do repositório por padrão; BRAIN_PROFILES_DIR aponta um diretório privado (ADR-008).
     profiles_dir: Path = Field(default_factory=lambda: _caminho("BRAIN_PROFILES_DIR", BASE_DIR / "profiles"))
 
@@ -53,6 +55,13 @@ class Settings(BaseModel):
         if not 0.0 <= valor <= 1.0:
             raise ValueError("RETRIEVAL_MAX_DROP deve estar entre 0 e 1")
         return valor
+
+    def fichas_indexadas(self) -> "Path | None":
+        """Fichas que entram no índice: as definidas de forma explícita (BRAIN_FICHAS_DIR ou outro caminho) ou,
+        sem isso, as do repositório, mas só com o vault padrão; vault de outra pasta não puxa as fichas do repo."""
+        if os.getenv("BRAIN_FICHAS_DIR") or self.fichas_dir.resolve() != (BASE_DIR / "fichas").resolve():
+            return self.fichas_dir
+        return self.fichas_dir if self.vault_dir.resolve() == (BASE_DIR / "vault").resolve() else None
 
 
 settings = Settings()

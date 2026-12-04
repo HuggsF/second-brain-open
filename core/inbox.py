@@ -6,6 +6,7 @@ sobrescreve arquivo, apaga arquivo ou escreve fora de `inbox/`.
 from __future__ import annotations
 
 import re
+import sys
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,8 +51,8 @@ def _texto(valor: object, nome: str, limite: int) -> str:
 
 
 def propor(vault: Path, origem: str, titulo: str, corpo: str, trecho: Optional[str] = None,
-           agora: Optional[datetime] = None) -> Path:
-    """Grava a proposta e devolve o caminho do arquivo criado."""
+           agora: Optional[datetime] = None, meta: Optional[dict] = None, db: Optional[Path] = None) -> Path:
+    """Grava a proposta e devolve o caminho do arquivo criado; `meta` vai para o bloco de metadados (nota)."""
     origem = _origem(origem)
     titulo = _texto(titulo, "título", MAX_TITULO)
     if "\n" in titulo or "\r" in titulo:
@@ -60,6 +61,11 @@ def propor(vault: Path, origem: str, titulo: str, corpo: str, trecho: Optional[s
     if trecho is not None:
         trecho = _texto(trecho, "trecho", MAX_TRECHO)
     agora = (agora or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if meta is not None:
+        from core import metadados  # falha antes de gravar o arquivo
+        from core.protocol import registry
+        if registry.validate("enriquecimento@1", meta):
+            raise PropostaRecusada("meta inválido")
 
     pasta = Path(vault) / PASTA / origem
     pasta.mkdir(parents=True, exist_ok=True)
@@ -82,6 +88,13 @@ def propor(vault: Path, origem: str, titulo: str, corpo: str, trecho: Optional[s
         try:
             with destino.open("x", encoding="utf-8", newline="\n") as arquivo:
                 arquivo.write(texto)
+            if meta is not None:
+                try:
+                    from config import settings
+                    metadados.gravar(db or settings.demands_db, "nota", destino.relative_to(vault).as_posix(),
+                                     meta, agora)
+                except Exception as exc:  # meta só enfeita: a proposta já existe e não pode repetir
+                    print(f"aviso: meta da proposta não gravado ({type(exc).__name__})", file=sys.stderr)
             return destino
         except FileExistsError:
             continue
@@ -164,15 +177,16 @@ def _mover(origem: Path, pasta: Path, campos: Dict) -> Path:
     raise PropostaRecusada("nomes demais iguais no destino")
 
 
-def aprovar(vault: Path, caminho: str, destino: str) -> Path:
+def aprovar(vault: Path, caminho: str, destino: str, quem: str | None = None) -> Path:
     """Move a proposta para `destino` (uma de DESTINOS) com status 'ativo'."""
     if destino not in DESTINOS:
         raise PropostaRecusada("destino inválido")
     arquivo = _pendente(vault, caminho)
-    return _mover(arquivo, Path(vault) / destino, {"type": destino, "status": "ativo"})
+    campos = {"type": destino, "status": "ativo", **({"aprovado_por": quem} if quem else {})}
+    return _mover(arquivo, Path(vault) / destino, campos)
 
 
-def recusar(vault: Path, caminho: str) -> Path:
+def recusar(vault: Path, caminho: str, quem: str | None = None) -> Path:
     """Move a proposta para inbox/_recusadas com status 'recusada'. Nada é apagado."""
     arquivo = _pendente(vault, caminho)
-    return _mover(arquivo, Path(vault) / PASTA / RECUSADAS, {"status": "recusada"})
+    return _mover(arquivo, Path(vault) / PASTA / RECUSADAS, {"status": "recusada", **({"recusado_por": quem} if quem else {})})

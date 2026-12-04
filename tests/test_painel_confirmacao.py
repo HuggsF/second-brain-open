@@ -63,9 +63,30 @@ class PainelConfirmacaoTests(unittest.TestCase):
         self.assertEqual(d.phase, Phase.SPIKE)
         triagem = d.artefacts["triagem"]
         self.assertEqual((triagem["trilha"], triagem["aprovada_por"]), ("operacional", "mantenedor"))
-        self.assertEqual(d.agent_history[-1]["agent_id"], "painel:hugo")
+        self.assertEqual(d.agent_history[-1]["agent_id"], "painel:mantenedor:local@exemplo.test")
         tipos = [(e.tipo, e.quem) for e in Eventos(self.banco).pendentes("teste")]
-        self.assertEqual(tipos, [("confirmacao.respondida", "painel:hugo"), ("fase.mudou", "painel:hugo")])
+        self.assertEqual(tipos, [("confirmacao.respondida", "painel:mantenedor:local@exemplo.test"), ("fase.mudou", "painel:mantenedor:local@exemplo.test")])
+
+    def test_aprovada_por_vem_do_papel_da_identidade(self):
+        from backend import painel_api
+        from core.acesso import Identidade
+        cliente = TestClient(painel_api.criar_app(
+            web_dir=self.base / "web", identificador=lambda t: Identidade("outra@exemplo.test", "mantenedor")))
+        r = cliente.post(self._url(), json={"resposta": "aprovada"})
+        self.assertEqual(r.status_code, 200, r.text)
+        d = self.svc.get_demand(self.d.id)
+        self.assertEqual(d.artefacts["triagem"]["aprovada_por"], "mantenedor")
+        self.assertEqual(d.agent_history[-1]["agent_id"], "painel:mantenedor:outra@exemplo.test")
+
+    def test_colaboradora_nao_responde_confirmacao(self):
+        from backend import painel_api
+        from core.acesso import Identidade
+        cliente = TestClient(painel_api.criar_app(
+            web_dir=self.base / "web", identificador=lambda t: Identidade("pessoa@exemplo.test", "colaboradora")))
+        self.assertEqual(cliente.get(self._url()).status_code, 403)
+        r = cliente.post(self._url(), json={"resposta": "aprovada"})
+        self.assertEqual((r.status_code, r.json()), (403, {"erro": "sem acesso"}))
+        self.assertFalse(self.svc.get_demand(self.d.id).artefacts["triagem"].get("aprovada_por"))
 
     def test_trocar_trilha_na_aprovacao(self):
         r = self._responder({"resposta": "aprovada", "trilha": "leve"})

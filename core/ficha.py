@@ -10,6 +10,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+from core.acesso import PAPEIS
+
 PORTES = ("pequeno", "medio", "grande")
 ESTADOS = ("ativo", "pausado", "encerrado")
 ETAPAS = ("descoberta", "desenho", "construcao", "lancamento", "operacao")
@@ -276,6 +278,9 @@ def validar(pasta: Path, raiz: Path) -> FichaResultado:
     _lista(dados, "porte", PORTES, "ficha.md", problemas)
     _lista(dados, "estado", ESTADOS, "ficha.md", problemas)
     _datas(dados, ("data",), "ficha.md", problemas)
+    papeis = dados.get("papeis")  # opcional: quem além do mantenedor vê o projeto no painel
+    if papeis is not None and (not isinstance(papeis, list) or any(p not in PAPEIS for p in papeis)):
+        problemas.append(f"ficha.md: campo 'papeis' deve ser uma lista com {', '.join(PAPEIS)}")
     if dados.get("slug") is not None and dados.get("slug") != pasta.name:
         problemas.append(f"ficha.md: campo 'slug' vale '{dados.get('slug')}', mas a pasta é '{pasta.name}'")
     resultado.secoes.append(SecaoResultado(0, "problema" if problemas else "ok", problemas))

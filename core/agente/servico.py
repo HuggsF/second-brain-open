@@ -70,6 +70,19 @@ def _gasto(db_path: Path, inicio: str = "", demanda: Optional[str] = None, tipo:
         c.close()
 
 
+def gasto_agrupado(db_path: Path, coluna: str, inicio: str = "") -> dict[str, float]:
+    """Gasto das reservas por `demanda` ou por `tipo` de execução (mesma conta de `_gasto`), sem as de demanda vazia."""
+    assert coluna in ("demanda", "tipo")
+    c = banco.conectar(db_path)
+    try:
+        linhas = c.execute(f"SELECT e.{coluna}, COALESCE(SUM(r.real), 0) FROM reservas r JOIN execucoes e ON e.id = r.execucao_id"
+                           f" WHERE r.status IN ('liquidada', 'incerta') AND r.criada >= ? AND e.{coluna} != ''"
+                           f" GROUP BY e.{coluna}", (inicio,)).fetchall()
+    finally:
+        c.close()
+    return {k: float(v) for k, v in linhas}
+
+
 def sincronizar_gasto(db_path: Path, tracker, agora: datetime) -> int:
     """Copia ao tracker do perfil o gasto das reservas do mês que ele ainda não tem (pela chave): um teto só."""
     c = banco.conectar(db_path)

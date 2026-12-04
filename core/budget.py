@@ -26,12 +26,15 @@ class BudgetConfig:
     critical_pct: float = 0.95
     por_demanda_usd: float = 0.50  # teto de uma demanda, somando todas as execuções dela
     por_agente_dia_usd: float = 0.25  # teto de um tipo de execução (agente) por dia
+    colaboradora_dia_usd: float = 0.0  # teto do chat da colaboradora por dia; 0 bloqueia até o perfil definir
 
     def __post_init__(self) -> None:
         if self.por_demanda_usd < 0:
             raise ValueError(f"por_demanda_usd must be >= 0, got {self.por_demanda_usd}")
         if self.por_agente_dia_usd < 0:
             raise ValueError(f"por_agente_dia_usd must be >= 0, got {self.por_agente_dia_usd}")
+        if self.colaboradora_dia_usd < 0:
+            raise ValueError(f"colaboradora_dia_usd must be >= 0, got {self.colaboradora_dia_usd}")
         if self.daily_usd < 0:
             raise ValueError(f"daily_usd must be >= 0, got {self.daily_usd}")
         if self.monthly_usd < 0:
@@ -201,6 +204,12 @@ def registrar_custo_assinatura(
         paid_equivalent_usd=paid_equivalent_usd, ts=ts)])[0]
 
 
+def _conectar(db_path: str | Path, **kw) -> sqlite3.Connection:
+    """Abre o banco criando antes a pasta dele (instalação nova ainda não tem ``.runtime/``)."""
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(str(db_path), **kw)
+
+
 def registrar_custos_assinatura(db_path: str | Path, linhas: list[dict]) -> list[bool]:
     """Lote de :func:`registrar_custo_assinatura` numa conexão e numa transação.
 
@@ -209,7 +218,7 @@ def registrar_custos_assinatura(db_path: str | Path, linhas: list[dict]) -> list
     """
     if not linhas:
         return []
-    conn = sqlite3.connect(str(db_path), timeout=5)
+    conn = _conectar(db_path, timeout=5)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(_CREATE_TABLE)
@@ -236,7 +245,7 @@ def equivalente_por_trace(db_path: str | Path, trace_ids: list[str]) -> dict[str
     ids = _ids_validos(trace_ids)
     if not ids:
         return {}
-    conn = sqlite3.connect(str(db_path), timeout=5)
+    conn = _conectar(db_path, timeout=5)
     try:
         conn.execute(_CREATE_TABLE)
         marcadores = ",".join("?" for _ in ids)
@@ -244,6 +253,26 @@ def equivalente_por_trace(db_path: str | Path, trace_ids: list[str]) -> dict[str
         return {r[0]: float(r[1]) for r in cur.fetchall()}
     finally:
         conn.close()
+
+
+# ── Teto por papel (chat do painel) ──────────────────────────────────
+
+_SENDER_PAPEL = "papel:"
+
+
+def restante_do_papel(db_path: str | Path, config: BudgetConfig, papel: str, agora: datetime) -> float | None:
+    """O que o papel ainda pode gastar hoje (UTC); ``None`` = sem teto (só o mantenedor)."""
+    if papel == "mantenedor":
+        return None
+    dia = agora.astimezone(timezone.utc).strftime("%Y-%m-%d")
+    conn = _conectar(db_path, timeout=5)
+    try:
+        conn.execute(_CREATE_TABLE)
+        gasto = conn.execute("SELECT COALESCE(SUM(actual_usd), 0.0) FROM cost_log WHERE sender = ? AND ts >= ? AND ts < ?",
+                             (f"{_SENDER_PAPEL}{papel}", f"{dia}T00:00:00+00:00", f"{dia}T23:59:59.999999+00:00")).fetchone()[0]
+    finally:
+        conn.close()
+    return max(0.0, config.colaboradora_dia_usd - float(gasto))
 
 
 # ── Tracker ──────────────────────────────────────────────────────────
@@ -272,7 +301,7 @@ class BudgetTracker:
         return self._config
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        conn = _conectar(self._db_path, check_same_thread=False)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=5000")
         return conn

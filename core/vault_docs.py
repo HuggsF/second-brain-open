@@ -21,6 +21,25 @@ def _contained(path: Path, base: Path) -> bool:
     return path.resolve().is_relative_to(base.resolve())
 
 
+PREFIXO_FICHAS = "fichas/"
+
+
+def fichas_fora(vault_dir: Path, fichas_dir: Path | None) -> Path | None:
+    """`fichas_dir` só conta como raiz própria do índice quando existe e está fora do vault."""
+    if fichas_dir is None or not Path(fichas_dir).is_dir():
+        return None
+    return None if _contained(Path(fichas_dir), Path(vault_dir)) else Path(fichas_dir)
+
+
+def resolve_indexed(vault_dir: Path, fichas_dir: Path | None, rel_path: str) -> Path | None:
+    """Arquivo de um caminho do índice: `fichas/...` vem de `fichas_dir` (fora do vault), o resto do vault."""
+    fora = fichas_fora(vault_dir, fichas_dir)
+    normalized = rel_path.strip().replace("\\", "/") if isinstance(rel_path, str) else ""
+    if fora is not None and normalized.startswith(PREFIXO_FICHAS):
+        return resolve_relative(fora, normalized[len(PREFIXO_FICHAS):])
+    return resolve_relative(vault_dir, rel_path)
+
+
 def resolve_named(directory: Path, name: str, suffix: str = ".md") -> Path | None:
     """Arquivo `<name><suffix>` direto em `directory`, ou None se nao existir."""
     if not isinstance(name, str):
