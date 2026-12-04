@@ -721,6 +721,22 @@ async def custo(request: Request) -> JSONResponse:
 
 
 @so_mantenedor
+async def saude(request: Request) -> JSONResponse:
+    from core import pausa, pulsos
+    from core.nucleo import banco
+    db, agora = settings.demands_db, _agora()
+    banco.preparar(db)
+    atrasados = pulsos.atrasados(db, agora)
+    bloqueios, lentas = pulsos.resumo_travas(db, agora)
+    return JSONResponse({
+        "servicos": [{"servico": s, "ultimo_pulso": em, "atrasado": s in atrasados}
+                     for s, em in sorted(pulsos.ultimos(db).items())],
+        "travas_hoje": {"bloqueios": bloqueios, "lentas": lentas},
+        "pausado": pausa.pausado(db),
+    })
+
+
+@so_mantenedor
 async def responder_execucao(request: Request) -> JSONResponse:
     corpo = await _json(request)
     if corpo is None:
@@ -1022,6 +1038,7 @@ def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
         Route("/api/fornecedores", listar_fornecedores),
         Route("/api/execucoes", execucoes),
         Route("/api/custo", custo),
+        Route("/api/saude", saude),
         Route("/api/execucoes/{id}/responder", responder_execucao, methods=["POST"]),
         Route("/api/confirmacoes/{codigo}", confirmacao),
         Route("/api/confirmacoes/{codigo}", responder_confirmacao, methods=["POST"]),
