@@ -48,6 +48,8 @@ _TABELAS = (
     " dados TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS envios_dono (agente TEXT NOT NULL, quando TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS orquestrador_espera (demanda TEXT PRIMARY KEY, motivo TEXT NOT NULL, quando TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS lote (demanda TEXT PRIMARY KEY, branch TEXT NOT NULL, estado TEXT NOT NULL,"
+    " quando TEXT NOT NULL, resultado TEXT NOT NULL DEFAULT '')",
 )
 _INDICES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS eventos_externo ON eventos (fonte, id_externo) WHERE id_externo IS NOT NULL",
