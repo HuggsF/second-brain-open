@@ -31,7 +31,7 @@ move para `inbox/_recusadas/`. Nada é apagado.
 
 **R4. Painel.** O HuggsOS é servido pelo backend em loopback e publicado só pelo Cloudflare Tunnel, com
 login do Cloudflare Access. Cada assistente é um endpoint AG-UI com instruções versionadas no diretório
-privado e só com as ferramentas do servidor MCP do cérebro (ADR-005).
+privado e só com as ferramentas do servidor MCP do cérebro (ADR-005). As telas, o propósito de cada uma e o roadmap estão em `docs/painel/` (ADR-010).
 
 **R5. Assistentes.**
 - **Huggs Central** (antes Diário): chat padrão do Telegram; registra decisões e notas do dia como propostas, responde "o que decidi sobre X", abre demandas e diz o estado delas (ADR-009).

@@ -121,3 +121,5 @@ select option { background: var(--color-superficie); color: var(--color-tinta); 
   .inclina { transform: none !important; transition: none !important; }
   .aurora > span, .surge, .group:hover .reflexo { animation: none !important; }
 }
+
+mark { background: rgb(250 204 21 / 0.22); color: inherit; border-radius: 3px; padding: 0 2px; }

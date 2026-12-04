@@ -1,4 +1,4 @@
-import type { Artefato, Atuando, Chamado, ChamadoDetalhe, Custo, Eu, Pendencia, Saude, TipoDoAlvo } from "./tipos.ts";
+import type { Artefato, Custo, Eu, Pendencia, Saude, TipoDoAlvo } from "./tipos.ts";
 
 export interface ErroDaApi extends Error { dados: Record<string, unknown>; status: number }
 
@@ -22,7 +22,6 @@ async function pedir<T = any>(caminho: string, opcoes: RequestInit = {}): Promis
 const postar = <T = any>(caminho: string, corpo: unknown) => pedir<T>(caminho, { method: "POST", body: JSON.stringify(corpo) });
 const enc = encodeURIComponent;
 const demanda = (id: string) => `/api/demandas/${enc(id)}`;
-const chamado = (id: string) => `/api/chamados/${enc(id)}`;
 
 export const api = {
   eu: () => pedir<Eu>("/api/eu"),
@@ -46,16 +45,8 @@ export const api = {
   responder: (codigo: string, corpo: unknown) => postar(`/api/confirmacoes/${enc(codigo)}`, corpo),
   custo: () => pedir<Custo>("/api/custo"),
   saude: () => pedir<Saude>("/api/saude"),
-  atuando: () => pedir<Atuando>("/api/atuando"),
   pendencias: () => pedir<{ pendencias: Pendencia[] }>("/api/pendencias"),
   chat: (pergunta: string, demanda?: string) => postar("/api/chat", { pergunta, demanda }),
-  chamados: () => pedir<{ chamados: Chamado[] }>("/api/chamados"),
-  fornecedores: () => pedir<{ fornecedores: string[] }>("/api/fornecedores"),
-  chamado: (id: string) => pedir<ChamadoDetalhe>(chamado(id)),
-  criarChamado: (titulo: string, projeto = "") => postar<Chamado>("/api/chamados", { titulo, projeto }),
-  estadoChamado: (id: string, estado: string) => postar<Chamado>(`${chamado(id)}/estado`, { estado }),
-  comentar: (id: string, texto: string) => postar(`${chamado(id)}/comentario`, { texto }),
-  ingerir: (id: string) => postar<Chamado>(`${chamado(id)}/ingerir`, {}),
   artefatos: (tipo: TipoDoAlvo, alvo: string) => pedir<{ artefatos: Artefato[] }>(`/api/artefatos?tipo=${enc(tipo)}&alvo=${enc(alvo)}`),
   // multipart: o navegador define o Content-Type com o limite; o servidor confere o tipo pela assinatura
   enviarArtefato: (arquivo: File, tipo: TipoDoAlvo, alvo: string) => {

@@ -14,13 +14,3 @@ export function conferirArquivo(a: { name: string; type: string; size: number })
   return null;
 }
 
-// Mesmas saídas de core/fornecedores.py; o backend continua sendo quem decide.
-const SAIDAS: Record<string, string[]> = {
-  aberto: ["em_andamento", "fechado"], em_andamento: ["resolvido", "fechado"], resolvido: ["em_andamento", "fechado"], fechado: [],
-};
-export const transicoesDoChamado = (estado: string): string[] => SAIDAS[estado] ?? [];
-
-export function filtrarArtefatos<T extends { mime: string; alvo: string }>(lista: T[], tipo: string, alvo: string): T[] {
-  return lista.filter((a) =>
-    (!tipo || (tipo === "pdf" ? a.mime === "application/pdf" : a.mime.startsWith("image/"))) && (!alvo || a.alvo === alvo));
-}

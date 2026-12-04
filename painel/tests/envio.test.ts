@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIMITE_ENVIO, conferirArquivo, transicoesDoChamado, filtrarArtefatos } from "../src/envio.ts";
+import { LIMITE_ENVIO, conferirArquivo } from "../src/envio.ts";
 
 const arq = (nome: string, type: string, size: number) => ({ name: nome, type, size });
 
@@ -24,22 +24,4 @@ test("limite de 20 MiB: exato passa, um byte a mais não", () => {
 
 test("arquivo vazio é recusado", () => {
   assert.match(conferirArquivo(arq("a.png", "image/png", 0))!, /vazio/);
-});
-
-test("transições permitidas espelham o backend", () => {
-  assert.deepEqual(transicoesDoChamado("aberto"), ["em_andamento", "fechado"]);
-  assert.deepEqual(transicoesDoChamado("resolvido"), ["em_andamento", "fechado"]);
-  assert.deepEqual(transicoesDoChamado("fechado"), []);
-  assert.deepEqual(transicoesDoChamado("desconhecido"), []);
-});
-
-test("filtra artefatos por tipo e alvo", () => {
-  const l = [
-    { sha256: "1", mime: "image/png", alvo: "CH-001" },
-    { sha256: "2", mime: "application/pdf", alvo: "CH-001" },
-    { sha256: "3", mime: "application/pdf", alvo: "D-1" },
-  ];
-  assert.equal(filtrarArtefatos(l, "", "").length, 3);
-  assert.deepEqual(filtrarArtefatos(l, "pdf", "").map((a) => a.sha256), ["2", "3"]);
-  assert.deepEqual(filtrarArtefatos(l, "imagem", "CH-001").map((a) => a.sha256), ["1"]);
 });
