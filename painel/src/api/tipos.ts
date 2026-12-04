@@ -8,17 +8,10 @@ export interface Enriquecimento {
   rotulos?: string[];
 }
 
-export type EstadoChamado = "aberto" | "em_andamento" | "resolvido" | "fechado";
-export interface Chamado {
-  id: string; fornecedor: string; titulo: string; estado: EstadoChamado; projeto: string; demanda: string;
-  criado: string; atualizado: string; quem: string;
-}
-export interface EventoChamado { tipo: "criado" | "estado" | "comentario" | "artefato"; texto: string; quando: string; quem: string }
-export interface ChamadoDetalhe extends Chamado { eventos: EventoChamado[]; artefatos: Artefato[] }
 export interface Artefato { sha256: string; mime: string; tamanho: number; nome: string; criado: string; quem: string }
 export type TipoDoAlvo = "chamado" | "demanda";
 
-// Respostas de /api/custo, /api/saude, /api/atuando e /api/pendencias (backend/painel_api.py).
+// Respostas de /api/custo, /api/saude e /api/pendencias (backend/painel_api.py).
 export interface PontoDeCusto { dia: string; gasto: number }
 interface Janela { gasto: number; limite: number; restante: number }
 export interface Custo {
@@ -31,9 +24,5 @@ export interface Saude {
   servicos: Array<{ servico: string; ultimo_pulso: string; atrasado: boolean }>;
   travas_hoje: { bloqueios: number; lentas: number };
   pausado: boolean;
-}
-export interface Atuando {
-  donos: Array<{ dono: string; execucoes_ativas: number; ultima: string }>;
-  esperando: Array<{ demanda: string; motivo: string; desde: string }>;
 }
 export interface Pendencia { tipo: "proposta" | "execucao" | "aprovacao"; id: string; titulo: string; desde: string; link: string }

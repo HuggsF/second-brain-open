@@ -3,10 +3,9 @@ import { codigoDaUrl } from "./quadro.ts";
 import type { Papel } from "./api/tipos.ts";
 
 export type Tela =
-  | "inicio" | "caixa" | "notas" | "busca" | "projetos" | "projeto" | "demandas" | "demanda" | "atuando"
-  | "custo" | "chamados" | "chamado" | "artefatos" | "execucoes" | "confirmar" | "desconhecida";
+  | "caixa" | "notas" | "projetos" | "projeto" | "demandas" | "demanda" | "custo" | "execucoes" | "confirmar" | "desconhecida";
 
-export type Icone = "inicio" | "caixa" | "notas" | "busca" | "projetos" | "demandas" | "atuando" | "custo" | "chamados" | "artefatos" | "execucoes";
+export type Icone = "caixa" | "notas" | "projetos" | "demandas" | "custo" | "execucoes";
 
 interface Rota { padrao: string; tela: Tela; papeis: Papel[]; menu?: { rotulo: string; icone: Icone } }
 
@@ -14,20 +13,16 @@ const TODOS: Papel[] = ["mantenedor", "colaboradora"];
 const SO_MANTENEDOR: Papel[] = ["mantenedor"];
 
 export const ROTAS: Rota[] = [
-  { padrao: "/", tela: "inicio", papeis: TODOS, menu: { rotulo: "Início", icone: "inicio" } },
+  // o quadro é a tela inicial; /demandas continua valendo para links antigos
+  { padrao: "/", tela: "demandas", papeis: TODOS, menu: { rotulo: "Demandas", icone: "demandas" } },
+  { padrao: "/demandas", tela: "demandas", papeis: TODOS },
+  { padrao: "/demandas/:id", tela: "demanda", papeis: TODOS },
   { padrao: "/caixa", tela: "caixa", papeis: SO_MANTENEDOR, menu: { rotulo: "Caixa", icone: "caixa" } },
   { padrao: "/notas", tela: "notas", papeis: SO_MANTENEDOR, menu: { rotulo: "Notas", icone: "notas" } },
-  { padrao: "/busca", tela: "busca", papeis: SO_MANTENEDOR, menu: { rotulo: "Busca", icone: "busca" } },
   { padrao: "/projetos", tela: "projetos", papeis: TODOS, menu: { rotulo: "Projetos", icone: "projetos" } },
   { padrao: "/projetos/:slug", tela: "projeto", papeis: TODOS },
-  { padrao: "/demandas", tela: "demandas", papeis: TODOS, menu: { rotulo: "Demandas", icone: "demandas" } },
-  { padrao: "/demandas/:id", tela: "demanda", papeis: TODOS },
-  { padrao: "/atuando", tela: "atuando", papeis: SO_MANTENEDOR, menu: { rotulo: "Atuando", icone: "atuando" } },
-  { padrao: "/custo", tela: "custo", papeis: SO_MANTENEDOR, menu: { rotulo: "Custo", icone: "custo" } },
-  { padrao: "/chamados", tela: "chamados", papeis: TODOS, menu: { rotulo: "Chamados", icone: "chamados" } },
-  { padrao: "/chamados/:id", tela: "chamado", papeis: TODOS },
-  { padrao: "/artefatos", tela: "artefatos", papeis: TODOS, menu: { rotulo: "Artefatos", icone: "artefatos" } },
   { padrao: "/execucoes", tela: "execucoes", papeis: SO_MANTENEDOR, menu: { rotulo: "Execuções", icone: "execucoes" } },
+  { padrao: "/custo", tela: "custo", papeis: SO_MANTENEDOR, menu: { rotulo: "Custo", icone: "custo" } },
 ];
 
 export interface Resolvida { tela: Tela; [parametro: string]: string }

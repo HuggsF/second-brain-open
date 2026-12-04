@@ -1,6 +1,6 @@
 import { NavLink } from "react-router";
 import {
-  Home, Inbox, StickyNote, Search, FolderKanban, ListTodo, Activity, Coins, LifeBuoy, Paperclip, Terminal,
+  Inbox, StickyNote, FolderKanban, ListTodo, Coins, Terminal,
   ChevronsLeft, ChevronsRight, type LucideIcon,
 } from "lucide-react";
 import type { Icone } from "../rotas.ts";
@@ -8,8 +8,7 @@ import { menuDo } from "../rotas.ts";
 import type { Papel } from "../api/tipos.ts";
 
 const ICONES: Record<Icone, LucideIcon> = {
-  inicio: Home, caixa: Inbox, notas: StickyNote, busca: Search, projetos: FolderKanban, demandas: ListTodo,
-  atuando: Activity, custo: Coins, chamados: LifeBuoy, artefatos: Paperclip, execucoes: Terminal,
+  caixa: Inbox, notas: StickyNote, projetos: FolderKanban, demandas: ListTodo, custo: Coins, execucoes: Terminal,
 };
 
 interface Props { papel: Papel; fechado: boolean; aoAlternar: () => void }
