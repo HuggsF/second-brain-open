@@ -141,3 +141,28 @@ def test_alvo_inexistente_e_chamado_404(painel):
     assert _enviar(c, "NAO-EXISTE").status_code == 404
     assert _enviar(c, "1", tipo="chamado").status_code == 404
     assert _enviar(c, "1", tipo="outro").status_code == 400
+
+
+def test_alvo_normalizado_uma_vez(painel):
+    cliente, ids, _ = painel
+    c = cliente(MANTENEDOR)
+    minusculo = f" {ids['portal'].lower()} "
+    assert _enviar(c, minusculo).status_code == 201
+    assert len(c.get("/api/artefatos", params={"tipo": "demanda", "alvo": ids["portal"]}).json()["artefatos"]) == 1
+    assert len(c.get("/api/artefatos", params={"tipo": "demanda", "alvo": minusculo}).json()["artefatos"]) == 1
+
+
+def test_nome_do_arquivo_e_do_vinculo(painel):
+    cliente, ids, _ = painel
+    sha = _enviar(cliente(MANTENEDOR), ids["interno"], nome="segredo-interno.png").json()["sha256"]
+    col = cliente(COLABORADORA)
+    assert _enviar(col, ids["portal"], nome="minha.png").status_code == 201
+    lista = col.get("/api/artefatos", params={"tipo": "demanda", "alvo": ids["portal"]}).json()["artefatos"]
+    assert [a["nome"] for a in lista] == ["minha.png"]
+    r = col.get(f"/api/artefatos/{sha}")
+    assert "minha.png" in r.headers["content-disposition"] and "segredo" not in r.headers["content-disposition"]
+
+
+def test_nome_seguro_corta_contrabarra():
+    assert artefatos._nome_seguro("C:\\x\\y\\foto.png") == "foto.png"
+    assert artefatos._nome_seguro("a/b\\c.pdf") == "c.pdf"

@@ -40,7 +40,7 @@ def sha_valido(sha: str) -> bool:
 
 
 def _nome_seguro(nome: str) -> str:
-    base = re.split(r"[\/]", nome or "")[-1]
+    base = re.split(r"[\\/]", nome or "")[-1]
     base = "".join(ch for ch in base if ch.isprintable()).strip()[:120]
     return base if base.strip(".") else "arquivo"
 
@@ -74,10 +74,10 @@ def guardar(db: Path, pasta: Path, conteudo: bytes, nome: str, vinculo: tuple[st
     c = banco.conectar(db)
     try:
         with c:
-            c.execute("INSERT OR IGNORE INTO arquivos (sha256, mime, tamanho, nome, criado, quem) VALUES (?,?,?,?,?,?)",
-                      (sha, mime, len(conteudo), nome, quando, quem))
-            c.execute("INSERT OR IGNORE INTO vinculos (sha256, tipo, alvo, criado, quem) VALUES (?,?,?,?,?)",
-                      (sha, vinculo[0], str(vinculo[1]), quando, quem))
+            c.execute("INSERT OR IGNORE INTO arquivos (sha256, mime, tamanho, criado, quem) VALUES (?,?,?,?,?)",
+                      (sha, mime, len(conteudo), quando, quem))
+            c.execute("INSERT OR IGNORE INTO vinculos (sha256, tipo, alvo, nome, criado, quem) VALUES (?,?,?,?,?,?)",
+                      (sha, vinculo[0], str(vinculo[1]), nome, quando, quem))
     finally:
         c.close()
     try:  # meta é enriquecimento: falhar aqui não derruba o anexo
@@ -97,22 +97,23 @@ def _consultar(db: Path, sql: str, args: tuple) -> list[tuple]:
 
 
 def listar(db: Path, tipo: str, alvo: str) -> list[dict]:
-    linhas = _consultar(db, "SELECT a.sha256, a.mime, a.tamanho, a.nome, v.criado, v.quem FROM vinculos v"
+    linhas = _consultar(db, "SELECT a.sha256, a.mime, a.tamanho, v.nome, v.criado, v.quem FROM vinculos v"
                             " JOIN arquivos a ON a.sha256 = v.sha256 WHERE v.tipo = ? AND v.alvo = ? ORDER BY v.criado",
                         (tipo, str(alvo)))
     return [dict(zip(("sha256", "mime", "tamanho", "nome", "criado", "quem"), l)) for l in linhas]
 
 
-def vinculos(db: Path, sha: str) -> list[tuple[str, str]]:
-    return [tuple(l) for l in _consultar(db, "SELECT tipo, alvo FROM vinculos WHERE sha256 = ?", (sha,))]
+def vinculos(db: Path, sha: str) -> list[tuple[str, str, str]]:
+    """(tipo, alvo, nome) de cada vínculo: o nome é de quem anexou, nunca do primeiro a subir o blob."""
+    return [tuple(l) for l in _consultar(db, "SELECT tipo, alvo, nome FROM vinculos WHERE sha256 = ?", (sha,))]
 
 
-def abrir(db: Path, pasta: Path, sha: str) -> tuple[Path, str, str]:
-    """Caminho do blob, mime e nome guardado; FileNotFoundError se o sha é inválido ou desconhecido."""
+def abrir(db: Path, pasta: Path, sha: str) -> tuple[Path, str]:
+    """Caminho do blob e mime; FileNotFoundError se o sha é inválido ou desconhecido."""
     if not sha_valido(sha):
         raise FileNotFoundError(sha)
-    linhas = _consultar(db, "SELECT mime, nome FROM arquivos WHERE sha256 = ?", (sha,))
+    linhas = _consultar(db, "SELECT mime FROM arquivos WHERE sha256 = ?", (sha,))
     caminho = _caminho(pasta, sha)
     if not linhas or not caminho.is_file():
         raise FileNotFoundError(sha)
-    return caminho, linhas[0][0], linhas[0][1]
+    return caminho, linhas[0][0]

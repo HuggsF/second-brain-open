@@ -30,6 +30,7 @@ from config import settings
 from core import acesso
 from core import ficha as ficha_core
 from core import artefatos as artefatos_core
+from core import fornecedores
 from core import inbox, metadados
 from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
@@ -64,7 +65,9 @@ so_mantenedor = exige("mantenedor")
 # Rotas /api abertas aos dois papéis (cada uma filtra o que mostra); toda outra rota /api usa @so_mantenedor.
 ROTAS_DOS_DOIS_PAPEIS = {"/api/eu", "/api/projetos", "/api/projetos/{slug}", "/api/demandas", "/api/demandas/{id}",
                          "/api/demandas/{id}/fase", "/api/demandas/{id}/bloquear", "/api/demandas/{id}/desbloquear",
-                         "/api/demandas/{id}/cancelar", "/api/artefatos", "/api/artefatos/{sha}", "/api", "/api/{resto:path}"}
+                         "/api/demandas/{id}/cancelar", "/api/artefatos", "/api/artefatos/{sha}", "/api/chamados", "/api/chamados/{id}",
+                         "/api/chamados/{id}/estado", "/api/chamados/{id}/comentario",
+                         "/api/chamados/{id}/ingerir", "/api/fornecedores", "/api", "/api/{resto:path}"}
 
 
 def sincronizar_indice() -> None:
@@ -716,7 +719,10 @@ def _alvo_visivel(ident: acesso.Identidade, tipo: str, alvo: str) -> bool:
             return False
         projeto = _projeto_da_demanda(d)
         return acesso.ve_demanda(ident, projeto, _ficha_dados(projeto))
-    return False  # "chamado": a Tarefa 6 preenche
+    try:
+        return _chamado_visivel(ident, fornecedores.ler(settings.demands_db, (alvo or "").strip().upper()))
+    except fornecedores.ChamadoInexistente:
+        return False
 
 
 _FOLGA_MULTIPART = 1024 * 1024  # cabeçalhos e campos do multipart, além do arquivo
@@ -747,6 +753,7 @@ async def enviar_artefato(request: Request) -> JSONResponse:
     arquivo, tipo, alvo = form.get("arquivo"), form.get("tipo"), form.get("alvo")
     if not hasattr(arquivo, "read") or tipo not in ("demanda", "chamado") or not isinstance(alvo, str) or not alvo:
         return JSONResponse({"erro": "informe arquivo, tipo (demanda ou chamado) e alvo"}, status_code=400)
+    alvo = alvo.strip().upper()  # o id canônico serve à checagem, ao vínculo e à consulta
     if not _alvo_visivel(request.state.identidade, tipo, alvo):
         return JSONResponse({"erro": "alvo não encontrado"}, status_code=404)
     try:
@@ -756,11 +763,13 @@ async def enviar_artefato(request: Request) -> JSONResponse:
         return JSONResponse({"erro": "arquivo grande demais"}, status_code=413)
     except artefatos_core.TipoRecusado:
         return JSONResponse({"erro": "só PNG, JPEG, WebP e PDF"}, status_code=415)
+    if tipo == "chamado":
+        fornecedores.registrar_artefato(settings.demands_db, alvo, r["nome"], ator(request), _agora())
     return JSONResponse(r, status_code=201)
 
 
 async def listar_artefatos(request: Request) -> JSONResponse:
-    tipo, alvo = request.query_params.get("tipo", ""), request.query_params.get("alvo", "")
+    tipo, alvo = request.query_params.get("tipo", ""), request.query_params.get("alvo", "").strip().upper()
     if not _alvo_visivel(request.state.identidade, tipo, alvo):
         return JSONResponse({"erro": "alvo não encontrado"}, status_code=404)
     return JSONResponse({"artefatos": artefatos_core.listar(settings.demands_db, tipo, alvo)})
@@ -770,14 +779,108 @@ async def ler_artefato(request: Request) -> Response:
     sha = request.path_params["sha"]
     nao = JSONResponse({"erro": "artefato não encontrado"}, status_code=404)
     try:
-        caminho, mime, nome = artefatos_core.abrir(settings.demands_db, settings.artefatos_dir, sha)
+        caminho, mime = artefatos_core.abrir(settings.demands_db, settings.artefatos_dir, sha)
     except FileNotFoundError:
         return nao
     ident = request.state.identidade
-    if not any(_alvo_visivel(ident, t, a) for t, a in artefatos_core.vinculos(settings.demands_db, sha)):
+    # o nome é o do vínculo que o papel vê, nunca o de quem subiu os mesmos bytes antes
+    nome = next((n for t, a, n in artefatos_core.vinculos(settings.demands_db, sha) if _alvo_visivel(ident, t, a)), None)
+    if nome is None:
         return nao
     return Response(caminho.read_bytes(), media_type=mime, headers={
         "Content-Disposition": f"inline; filename*=UTF-8''{quote(nome)}", "Content-Security-Policy": "sandbox"})
+
+
+# -- chamados (fornecedor manual) ----------------------------------------------------------------------------
+
+def _chamado_visivel(ident: acesso.Identidade, ch: Dict[str, Any]) -> bool:
+    projeto = ch["projeto"] or None
+    return acesso.ve_demanda(ident, projeto, _ficha_dados(projeto))
+
+
+def _chamado_ou_none(request: Request) -> Optional[Dict[str, Any]]:
+    """O chamado existe e o papel vê o projeto dele; quem não vê recebe o mesmo 404 de inexistente."""
+    try:
+        ch = fornecedores.ler(settings.demands_db, request.path_params["id"].strip().upper())
+    except fornecedores.ChamadoInexistente:
+        return None
+    return ch if _chamado_visivel(request.state.identidade, ch) else None
+
+
+_SEM_CHAMADO = JSONResponse({"erro": "chamado não encontrado"}, status_code=404)
+
+
+async def listar_chamados(request: Request) -> JSONResponse:
+    ident = request.state.identidade
+    return JSONResponse({"chamados": [c for c in fornecedores.listar(settings.demands_db) if _chamado_visivel(ident, c)]})
+
+
+async def criar_chamado(request: Request) -> JSONResponse:
+    corpo = await _json(request)
+    if corpo is None:
+        return JSONResponse({"erro": "envie JSON"}, status_code=415)
+    titulo, projeto = corpo.get("titulo"), corpo.get("projeto") or ""
+    if not isinstance(titulo, str) or not titulo.strip() or not isinstance(projeto, str):
+        return JSONResponse({"erro": "informe o título"}, status_code=400)
+    if not _chamado_visivel(request.state.identidade, {"projeto": projeto.strip()}):
+        return JSONResponse({"erro": "projeto não encontrado"}, status_code=404)
+    if projeto.strip() and _ficha_dados(projeto.strip()) is None:
+        return JSONResponse({"erro": "projeto não encontrado"}, status_code=404)
+    ch = fornecedores.criar(settings.demands_db, titulo.strip()[:200], projeto.strip(), ator(request), _agora())
+    return JSONResponse(ch, status_code=201)
+
+
+async def ler_chamado(request: Request) -> JSONResponse:
+    ch = _chamado_ou_none(request)
+    if ch is None:
+        return _SEM_CHAMADO
+    return JSONResponse({**ch, "eventos": fornecedores.eventos(settings.demands_db, ch["id"]),
+                         "artefatos": artefatos_core.listar(settings.demands_db, "chamado", ch["id"])})
+
+
+async def estado_do_chamado(request: Request) -> JSONResponse:
+    corpo = await _json(request)
+    if corpo is None:
+        return JSONResponse({"erro": "envie JSON"}, status_code=415)
+    ch = _chamado_ou_none(request)
+    if ch is None:
+        return _SEM_CHAMADO
+    try:
+        novo = fornecedores.mudar_estado(settings.demands_db, ch["id"], str(corpo.get("estado")), ator(request), _agora())
+    except ValueError as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=400)
+    except fornecedores.TransicaoInvalida as exc:
+        return JSONResponse({"erro": f"mudança não permitida: {exc}"}, status_code=409)
+    return JSONResponse(novo)
+
+
+async def comentar_chamado(request: Request) -> JSONResponse:
+    corpo = await _json(request)
+    if corpo is None:
+        return JSONResponse({"erro": "envie JSON"}, status_code=415)
+    ch = _chamado_ou_none(request)
+    if ch is None:
+        return _SEM_CHAMADO
+    texto = corpo.get("texto")
+    if not isinstance(texto, str) or not texto.strip():
+        return JSONResponse({"erro": "escreva o comentário"}, status_code=400)
+    fornecedores.comentar(settings.demands_db, ch["id"], texto.strip()[:2000], ator(request), _agora())
+    return JSONResponse({"ok": True}, status_code=201)
+
+
+async def ingerir_chamado(request: Request) -> JSONResponse:
+    ch = _chamado_ou_none(request)
+    if ch is None:
+        return _SEM_CHAMADO
+    try:
+        fornecedores.ingerir(settings.demands_db, _servico(), ch["id"], ator(request), _agora())
+    except fornecedores.JaIngerido:
+        return JSONResponse({"erro": "chamado já virou demanda"}, status_code=409)
+    return JSONResponse(fornecedores.ler(settings.demands_db, ch["id"]))
+
+
+async def listar_fornecedores(request: Request) -> JSONResponse:
+    return JSONResponse({"fornecedores": [fornecedores.Manual.nome]})
 
 
 async def nao_encontrada(request: Request) -> JSONResponse:
@@ -875,6 +978,13 @@ def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
         Route("/api/artefatos", enviar_artefato, methods=["POST"]),
         Route("/api/artefatos", listar_artefatos),
         Route("/api/artefatos/{sha}", ler_artefato),
+        Route("/api/chamados", listar_chamados),
+        Route("/api/chamados", criar_chamado, methods=["POST"]),
+        Route("/api/chamados/{id}", ler_chamado),
+        Route("/api/chamados/{id}/estado", estado_do_chamado, methods=["POST"]),
+        Route("/api/chamados/{id}/comentario", comentar_chamado, methods=["POST"]),
+        Route("/api/chamados/{id}/ingerir", ingerir_chamado, methods=["POST"]),
+        Route("/api/fornecedores", listar_fornecedores),
         Route("/api/execucoes", execucoes),
         Route("/api/execucoes/{id}/responder", responder_execucao, methods=["POST"]),
         Route("/api/confirmacoes/{codigo}", confirmacao),

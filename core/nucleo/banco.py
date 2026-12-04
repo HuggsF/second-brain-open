@@ -51,9 +51,17 @@ _TABELAS = (
     "CREATE TABLE IF NOT EXISTS metadados (entidade TEXT NOT NULL, id TEXT NOT NULL, dados TEXT NOT NULL,"
     " atualizado TEXT NOT NULL, PRIMARY KEY (entidade, id))",
     "CREATE TABLE IF NOT EXISTS arquivos (sha256 TEXT PRIMARY KEY, mime TEXT NOT NULL, tamanho INTEGER NOT NULL,"
-    " nome TEXT NOT NULL, criado TEXT NOT NULL, quem TEXT NOT NULL)",
+    " criado TEXT NOT NULL, quem TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS vinculos (sha256 TEXT NOT NULL, tipo TEXT NOT NULL CHECK (tipo IN ('chamado','demanda')),"
-    " alvo TEXT NOT NULL, criado TEXT NOT NULL, quem TEXT NOT NULL, PRIMARY KEY (sha256, tipo, alvo))",
+    " alvo TEXT NOT NULL, nome TEXT NOT NULL, criado TEXT NOT NULL, quem TEXT NOT NULL,"
+    " PRIMARY KEY (sha256, tipo, alvo))",
+    "CREATE TABLE IF NOT EXISTS chamados (id TEXT PRIMARY KEY, fornecedor TEXT NOT NULL, titulo TEXT NOT NULL,"
+    " estado TEXT NOT NULL CHECK (estado IN ('aberto','em_andamento','resolvido','fechado')),"
+    " projeto TEXT NOT NULL DEFAULT '', demanda TEXT NOT NULL DEFAULT '', criado TEXT NOT NULL,"
+    " atualizado TEXT NOT NULL, quem TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS chamado_eventos (id INTEGER PRIMARY KEY AUTOINCREMENT, chamado TEXT NOT NULL,"
+    " tipo TEXT NOT NULL CHECK (tipo IN ('criado','estado','comentario','artefato')),"
+    " texto TEXT NOT NULL DEFAULT '', quando TEXT NOT NULL, quem TEXT NOT NULL)",
 )
 _INDICES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS eventos_externo ON eventos (fonte, id_externo) WHERE id_externo IS NOT NULL",
