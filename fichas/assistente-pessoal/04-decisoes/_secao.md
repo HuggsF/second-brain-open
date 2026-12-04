@@ -15,3 +15,4 @@ aplica: sim
 | [ADR-006](ADR-006-confirmacao-pelo-whatsapp.md) | Confirmação de demanda por link de uso único avisado ao próprio mantenedor | canal substituído pelo ADR-007 |
 | [ADR-007](ADR-007-confirmacao-pelo-telegram.md) | O aviso de confirmação vai por um bot do Telegram do próprio mantenedor | aceito |
 | [ADR-008](ADR-008-politica-de-autonomia.md) | A política de autonomia aprova sozinha a triagem de baixo risco; o resto vai ao mantenedor | proposto |
+| [ADR-009](ADR-009-diario-recebe-demandas-sem-zdr.md) | O Diário pode ver demandas e dados pessoais mesmo sem ZDR | aceito |
