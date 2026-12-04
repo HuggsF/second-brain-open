@@ -112,3 +112,49 @@ def test_pass_sem_evidencia_vira_reprovacao():
         assert not p.passa and p.motivos == ["PASS sem evidência"]
     ruim = portoes.Parecer(False, ["x"])
     assert portoes.com_evidencia(ruim, None) == ruim
+
+
+# -- citações conferidas no repositório ------------------------------------------------------------------------
+
+@pytest.fixture
+def raiz(tmp_path):
+    (tmp_path / "core").mkdir()
+    (tmp_path / "core" / "despachante.py").write_text("a\nb\nc\n", encoding="utf-8")
+    (tmp_path / "cli.py").write_text("x\n", encoding="utf-8")
+    return tmp_path
+
+
+def _com(evid):
+    return _achado(evidencia=f"SELECT efeito FROM outbox: 4 linhas; {evid}")
+
+
+def test_spike_com_raiz_aceita_citacao_que_existe(raiz):
+    assert portoes.portao_spike(_com("core/despachante.py:3 e core/despachante.py:1-2"), DEMANDA, raiz).passa
+
+
+@pytest.mark.parametrize("evid, trecho", [
+    ("core/nao_existe.py:3", "core/nao_existe.py:3"),
+    ("core/despachante.py:9", "3 linhas"),
+    ("core/despachante.py:2-9", "3 linhas"),
+    ("../fora.py:1", "fora da raiz"),
+    ("só o log", "caminho:linha"),
+])
+def test_spike_com_raiz_reprova_citacao_falsa_ou_ausente(raiz, evid, trecho):
+    p = portoes.portao_spike(_com(evid), DEMANDA, raiz)
+    assert not p.passa and any(trecho in m for m in p.motivos), p.motivos
+
+
+def test_citacao_sem_barra_so_conta_se_o_arquivo_existe(raiz):
+    # endereço com porta não é citação; cli.py existe e é conferido
+    assert portoes.portao_spike(_com("os.huggs.tech:443 e cli.py:1, https://x.dev/a/b.py:3"), DEMANDA, raiz).passa
+    assert not portoes.portao_spike(_com("cli.py:5"), DEMANDA, raiz).passa
+
+
+def test_spec_com_raiz_confere_so_as_citacoes(raiz):
+    assert portoes.portao_spec(_plano(caminhos=["core/novo.py"]), DEMANDA, "leve", raiz).passa
+    p = portoes.portao_spec(_plano(passos=["mudar core/despachante.py:7"]), DEMANDA, "leve", raiz)
+    assert not p.passa and any("3 linhas" in m for m in p.motivos)
+
+
+def test_sem_raiz_nada_muda():
+    assert portoes.portao_spike(_com("core/nao_existe.py:3"), DEMANDA).passa

@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from core.security.dlp_guardrail import _API_KEY_PATTERN
 
@@ -55,8 +55,33 @@ def _caminho_relativo(c) -> bool:
     return not p.is_absolute() and ".." not in p.parts and not re.match(r"^[A-Za-z]:", c.strip())
 
 
-def portao_spike(artefato, demanda_artefatos: dict) -> Parecer:
-    """*artefato* é a resposta do dono: `{"achado": {...}}`."""
+_URL = re.compile(r"\bhttps?://\S+")
+_CITACAO = re.compile(r"(?<![\w/.:-])((?:\.\./|[\w.-]+/)*[\w-][\w.-]*\.\w+):(\d+)(?:-(\d+))?\b")
+
+
+def citacoes(texto: str, raiz: Path) -> tuple[int, list[str]]:
+    """(citações `caminho:linha` conferíveis, motivos das que não batem com o repositório em *raiz*)."""
+    raiz, contadas, motivos = Path(raiz).resolve(), 0, []
+    for m in _CITACAO.finditer(_URL.sub(" ", texto)):
+        caminho, ate = m.group(1), int(m.group(3) or m.group(2))
+        alvo = (raiz / caminho).resolve()
+        if "/" not in caminho and not alvo.is_file():
+            continue  # sem barra e sem arquivo (um endereço com porta, por exemplo): não é citação
+        contadas += 1
+        if not alvo.is_relative_to(raiz):
+            motivos.append(f"cita {m.group(0)}, fora da raiz do repositório")
+        elif not alvo.is_file():
+            motivos.append(f"cita {m.group(0)}, mas o arquivo não existe")
+        else:
+            linhas = len(alvo.read_text(encoding="utf-8", errors="replace").splitlines())
+            if ate > linhas:
+                motivos.append(f"cita {m.group(0)}, mas o arquivo tem {linhas} linhas")
+    return contadas, motivos
+
+
+def portao_spike(artefato, demanda_artefatos: dict, raiz: Path | None = None) -> Parecer:
+    """*artefato* é a resposta do dono: `{"achado": {...}}`. Com *raiz*, as citações `caminho:linha` são conferidas
+    e a evidência precisa de pelo menos uma."""
     achado = artefato.get("achado") if isinstance(artefato, dict) else None
     if not isinstance(achado, dict):
         return _parecer(["achado ausente ou não é um objeto"])
@@ -64,10 +89,15 @@ def portao_spike(artefato, demanda_artefatos: dict) -> Parecer:
     proposta = _texto((demanda_artefatos or {}).get("evidencia"))
     if proposta and _texto(achado.get("evidencia")) and proposta not in _texto(achado.get("evidencia")):
         motivos.append("a evidencia do achado não cita a evidência da proposta")
+    if raiz is not None:
+        contadas, falsas = citacoes(" ".join(_texto(achado.get(k)) for k in ("resumo", "causa", "evidencia")), raiz)
+        motivos += falsas
+        if not citacoes(_texto(achado.get("evidencia")), raiz)[0]:
+            motivos.append("a evidencia do achado não traz nenhum caminho:linha do repositório")
     return _parecer(motivos + _criterio(achado.get("criterio_sucesso"), (demanda_artefatos or {}).get("criterio_sucesso")))
 
 
-def portao_spec(artefato, demanda_artefatos: dict, trilha: str) -> Parecer:
+def portao_spec(artefato, demanda_artefatos: dict, trilha: str, raiz: Path | None = None) -> Parecer:
     """*artefato* é a resposta do dono: `{"plano": {...}}`, e `teste_reproducao` na correção direta."""
     plano = artefato.get("plano") if isinstance(artefato, dict) else None
     if not isinstance(plano, dict):
@@ -83,6 +113,8 @@ def portao_spec(artefato, demanda_artefatos: dict, trilha: str) -> Parecer:
         teste = artefato.get("teste_reproducao")
         if not isinstance(teste, dict) or not _texto(teste.get("teste")) or not _texto(teste.get("comando")):
             motivos.append("correcao_direta exige teste_reproducao com teste e comando")
+    if raiz is not None:  # caminhos pode ter arquivo novo: só a citação com linha é conferida
+        motivos += citacoes(_texto(plano), raiz)[1]
     return _parecer(motivos)
 
 

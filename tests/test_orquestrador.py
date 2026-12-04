@@ -222,3 +222,20 @@ def test_pedido_cabe_no_relay(svc):
     svc.update_artefact(id, "achado", {"resumo": "x" * 20_000})
     texto = orquestrador.pedido(svc.get_demand(id))
     assert len(texto) <= orquestrador.MAX_PEDIDO and "cortados" in texto
+
+
+def test_com_repositorio_o_portao_confere_as_citacoes(svc, tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    (repo / "core").mkdir(parents=True)
+    (repo / "core" / "x.py").write_text("a\nb\n", encoding="utf-8")
+    monkeypatch.setenv("HUGGSOS_REPO", str(repo))
+    id, relay = _demanda(svc), RelayFalso()
+    _volta(svc, relay)
+    relay.responder(ACHADO)  # sem caminho:linha
+    assert _volta(svc, relay) == {id: "devolvida"}
+    (ev,) = evidencias.da_demanda(svc.db_path, id)
+    assert any("caminho:linha" in m for m in ev["motivos"])
+    _volta(svc, relay)
+    citado = {"achado": {**ACHADO["achado"], "evidencia": f"core/x.py:2; {EVIDENCIA}"}}
+    relay.responder(citado)
+    assert _volta(svc, relay) == {id: "spec"}
