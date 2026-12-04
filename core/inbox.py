@@ -50,8 +50,8 @@ def _texto(valor: object, nome: str, limite: int) -> str:
 
 
 def propor(vault: Path, origem: str, titulo: str, corpo: str, trecho: Optional[str] = None,
-           agora: Optional[datetime] = None) -> Path:
-    """Grava a proposta e devolve o caminho do arquivo criado."""
+           agora: Optional[datetime] = None, meta: Optional[dict] = None, db: Optional[Path] = None) -> Path:
+    """Grava a proposta e devolve o caminho do arquivo criado; `meta` vai para o bloco de metadados (nota)."""
     origem = _origem(origem)
     titulo = _texto(titulo, "título", MAX_TITULO)
     if "\n" in titulo or "\r" in titulo:
@@ -60,6 +60,11 @@ def propor(vault: Path, origem: str, titulo: str, corpo: str, trecho: Optional[s
     if trecho is not None:
         trecho = _texto(trecho, "trecho", MAX_TRECHO)
     agora = (agora or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if meta is not None:
+        from core import metadados  # falha antes de gravar o arquivo
+        from core.protocol import registry
+        if registry.validate("enriquecimento@1", meta):
+            raise PropostaRecusada("meta inválido")
 
     pasta = Path(vault) / PASTA / origem
     pasta.mkdir(parents=True, exist_ok=True)
@@ -82,6 +87,9 @@ def propor(vault: Path, origem: str, titulo: str, corpo: str, trecho: Optional[s
         try:
             with destino.open("x", encoding="utf-8", newline="\n") as arquivo:
                 arquivo.write(texto)
+            if meta is not None:
+                from config import settings
+                metadados.gravar(db or settings.demands_db, "nota", destino.relative_to(vault).as_posix(), meta, agora)
             return destino
         except FileExistsError:
             continue

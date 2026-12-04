@@ -79,7 +79,8 @@ def detectar(db_path: Path, vault: Path, agora: datetime) -> list[Path]:
                          f" ({', '.join(fontes)}). Vale virar nota, decisão ou demanda?\n\n"
                          "Aprove se a sugestão foi útil; recuse se não foi. A taxa de aprovação mede o coletor.")
                 arquivo = inbox.propor(vault, ORIGEM, f"Assunto recorrente: {termo}", corpo,
-                                       "\n".join(exemplos[termo][-5:])[:inbox.MAX_TRECHO], agora)
+                                       "\n".join(exemplos[termo][-5:])[:inbox.MAX_TRECHO], agora,
+                                       meta={"origem": {"tipo": "coletor", "nome": "recorrencia"}}, db=db_path)
                 # dentro da transação: se a linha não grava, a proposta fica, mas o termo pode voltar (aceitável)
                 c.execute("INSERT INTO sugestoes (termo, criada, arquivo) VALUES (?, ?, ?) ON CONFLICT(termo)"
                           " DO UPDATE SET criada = excluded.criada, arquivo = excluded.arquivo",

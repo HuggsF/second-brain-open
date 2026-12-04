@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "enriquecimento@1",
+  "type": "object",
+  "required": ["origem"],
+  "additionalProperties": false,
+  "properties": {
+    "origem": {
+      "type": "object",
+      "required": ["tipo", "nome"],
+      "additionalProperties": false,
+      "properties": {
+        "tipo": {"enum": ["skill", "agente", "coletor", "fornecedor", "pessoa"]},
+        "nome": {"type": "string", "minLength": 1},
+        "lote": {"type": "string"}
+      }
+    },
+    "conteudo": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["modalidade", "ref", "mime"],
+        "additionalProperties": false,
+        "properties": {
+          "modalidade": {"enum": ["texto", "imagem", "audio", "video", "arquivo"]},
+          "ref": {"type": "string", "pattern": "^(artefato:[0-9a-f]{64}|https://.+)$"},
+          "mime": {"type": "string", "minLength": 1},
+          "legenda": {"type": "string"}
+        }
+      }
+    },
+    "rotulos": {"type": "array", "items": {"type": "string"}}
+  }
+}

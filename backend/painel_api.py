@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import settings
 from core import acesso
 from core import ficha as ficha_core
-from core import inbox
+from core import inbox, metadados
 from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
                                    DemandNotFoundError, InvalidTransitionError, MissingArtefactError, Phase)
 from core.docs_registry import DocsRegistryError
@@ -133,8 +133,9 @@ async def nota(request: Request) -> JSONResponse:
     if arquivo is None or arquivo.suffix != ".md":
         return JSONResponse({"erro": "nota não encontrada"}, status_code=404)
     frente, corpo = _frente_e_corpo(arquivo.read_text(encoding="utf-8")[:MAX_NOTA])
-    return JSONResponse({"caminho": arquivo.relative_to(settings.vault_dir).as_posix(),
-                         "frente": frente, "corpo": corpo})
+    rel = arquivo.relative_to(settings.vault_dir).as_posix()
+    return JSONResponse({"caminho": rel, "frente": frente, "corpo": corpo,
+                         "meta": metadados.ler(settings.demands_db, "nota", rel)})
 
 
 @so_mantenedor
@@ -246,7 +247,8 @@ def _cartao(d: Demand) -> Dict[str, Any]:
     return {"id": d.id, "titulo": d.title, "fase": d.phase.value, "dias": d.days_in_current_phase,
             "selo": d.phase_age_badge, "bloqueada": bloqueada,
             "aguardando": (d.blocked_metadata or {}).get("waiting_on", "") if bloqueada else "",
-            "projeto": _projeto_da_demanda(d), "prioridade": d.priority}
+            "projeto": _projeto_da_demanda(d), "prioridade": d.priority,
+            "meta": metadados.ler(settings.demands_db, "demanda", d.id)}
 
 
 NOMES_ARTEFATO = {
@@ -663,7 +665,7 @@ def _execucao_json(ex, criada: str, atualizada: str) -> Dict[str, Any]:
     return {"id": ex.id, "tipo": ex.tipo, "demanda": ex.demanda, "estado": ex.estado.value, "motivo": ex.motivo,
             "objetivo": str(cp.get("objetivo") or ""), "historico": historico, "criada": criada,
             "parado": (cp.get("_parado") or {}).get("passo") if ex.estado.value == "aguardando_aprovacao" else None,
-            "atualizada": atualizada}
+            "atualizada": atualizada, "meta": metadados.ler(settings.demands_db, "execucao", str(ex.id))}
 
 
 @so_mantenedor
