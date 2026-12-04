@@ -31,6 +31,7 @@ import httpx
 from core import tracing
 from core import evidence as evidence_core
 from core import ficha as ficha_core
+from core.sessoes_claude import cliente as lancador_cliente
 from core.indice_texto import IndiceTexto
 from core.evidence_store import EvidenceStore, EvidenceStoreError
 
@@ -1637,6 +1638,89 @@ def ficha_validar(slug):
         for problema in r.problemas + [p for s in r.secoes for p in s.problemas]:
             click.echo(f"  - {problema}")
     raise SystemExit(0 if all(r.valida for r in resultados) else 1)
+
+
+_ERROS_SESSAO = {
+    "ocupado": ("a sessão está ocupada com outra mensagem", 2),
+    "inexistente": ("sessão inexistente", 1),
+    "sem_token": ("o lançador está sem token do Claude", 1),
+    "pedido_invalido": ("pedido inválido", 1),
+    "projeto_desconhecido": ("projeto desconhecido", 1),
+    "interno": ("erro interno do lançador", 1),
+}
+
+
+def _pedir_sessao(pedido, ao_receber=None):
+    """Manda o pedido ao lançador e devolve o código de saída; `ao_receber(resposta)` vê cada linha antes do fim."""
+    caminho = Path(os.environ.get("HUGGSOS_LANCADOR_SOCK", "/run/huggsos/lancador.sock"))
+    volta, fim = None, None
+    try:
+        for resposta in lancador_cliente.pedir(caminho, pedido):
+            if "erro" in resposta:
+                msg, codigo = _ERROS_SESSAO.get(resposta["erro"], (resposta["erro"], 1))
+                click.echo(f"Erro: {msg}", err=True)
+                return codigo
+            if "fim" in resposta:
+                break
+            if resposta.get("tipo") == "limite_uso":
+                volta = resposta["dados"].get("volta")
+            elif resposta.get("tipo") == "fim":
+                fim = resposta["dados"]
+            if ao_receber:
+                ao_receber(resposta)
+    except lancador_cliente.RespostaIncompleta:
+        click.echo("Erro: o lançador fechou a conexão sem terminar a resposta", err=True)
+        return 1
+    except (OSError, AttributeError):  # AttributeError: Windows sem AF_UNIX
+        click.echo("Erro: lançador não está rodando", err=True)
+        return 1
+    if volta is not None:
+        click.echo(f"Limite de uso atingido; volta em {volta}", err=True)
+        return 3
+    if fim is not None:
+        click.echo(f"{fim.get('turnos')} turnos, custo US$ {fim.get('custo_usd')}")
+    return 0
+
+
+@cli.group("sessao")
+def sessao_grupo():
+    """Sessões do Claude Code no lançador (socket Unix; HUGGSOS_LANCADOR_SOCK)."""
+
+
+@sessao_grupo.command("abrir")
+@click.option("--base", default="main", show_default=True)
+def sessao_abrir(base):
+    """Abre uma sessão e imprime o id."""
+    raise SystemExit(_pedir_sessao(
+        {"pedido": "abrir", "projeto": "huggsos", "base": base},
+        lambda r: click.echo(r["sessao"]) if "sessao" in r else None))
+
+
+@sessao_grupo.command("enviar")
+@click.argument("id")
+@click.argument("texto")
+def sessao_enviar(id, texto):
+    """Envia TEXTO à sessão e imprime a resposta à medida que chega."""
+    raise SystemExit(_pedir_sessao(
+        {"pedido": "mensagem", "sessao": id, "texto": texto},
+        lambda r: click.echo(r["dados"]["texto"]) if r.get("tipo") == "texto" else None))
+
+
+@sessao_grupo.command("interromper")
+@click.argument("id")
+def sessao_interromper(id):
+    """Interrompe a mensagem em curso da sessão."""
+    raise SystemExit(_pedir_sessao({"pedido": "interromper", "sessao": id}))
+
+
+@sessao_grupo.command("eventos")
+@click.argument("id")
+@click.option("--desde", default=0, type=int, show_default=True)
+def sessao_eventos(id, desde):
+    """Imprime os eventos da sessão, um JSON por linha."""
+    raise SystemExit(_pedir_sessao(
+        {"pedido": "eventos", "sessao": id, "desde": desde},
+        lambda r: click.echo(json.dumps(r, ensure_ascii=False))))
 
 
 if __name__ == "__main__":
