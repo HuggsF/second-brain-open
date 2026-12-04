@@ -24,6 +24,7 @@ from starlette.routing import Route
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import settings
+from core import acesso
 from core import ficha as ficha_core
 from core import inbox
 from core.demand_lifecycle import (_BLOCKABLE_PHASES, _VALID_TRANSITIONS, Demand, _gate, DemandLifecycleService,
@@ -639,6 +640,46 @@ async def nao_encontrada(request: Request) -> JSONResponse:
     return JSONResponse({"erro": "rota não encontrada"}, status_code=404)
 
 
+async def eu(request: Request) -> JSONResponse:
+    i = request.state.identidade
+    return JSONResponse({"email": i.email, "papel": i.papel})
+
+
+_producao: Dict[str, Any] = {}
+
+
+def _identificador_do_ambiente(token: Optional[str]) -> acesso.Identidade:
+    """Modo local só fora do socket de produção; com PAINEL_UDS definido o JWT é sempre exigido."""
+    local = os.environ.get("HUGGSOS_ACESSO_LOCAL")
+    if local and not os.environ.get("PAINEL_UDS"):
+        if local not in acesso.PAPEIS:
+            raise acesso.AcessoNegado(401, "papel local inválido")
+        return acesso.Identidade("local@exemplo.test", local)  # type: ignore[arg-type]
+    equipe, aud, papeis = (os.environ.get(v) for v in ("HUGGSOS_ACCESS_EQUIPE", "HUGGSOS_ACCESS_AUD", "HUGGSOS_PAPEIS"))
+    if not (equipe and aud and papeis):
+        raise acesso.AcessoNegado(401, "acesso não configurado")  # sem configuração, recusa
+    if "chaves" not in _producao:
+        _producao["chaves"] = acesso.ChavesAccess(equipe)
+    return acesso.identificar(token, chaves=_producao["chaves"], audiencia=aud, mapa=acesso.ler_mapa(Path(papeis)),
+                              agora=_agora())
+
+
+class _Identidade(BaseHTTPMiddleware):
+    """Toda rota `/api/` exige identidade; o front estático passa (o Access já o protege na borda)."""
+
+    def __init__(self, app, identificador):
+        super().__init__(app)
+        self._identificador = identificador
+
+    async def dispatch(self, request, call_next):
+        if request.url.path == "/api" or request.url.path.startswith("/api/"):
+            try:
+                request.state.identidade = self._identificador(request.headers.get(acesso.CABECALHO))
+            except acesso.AcessoNegado as exc:
+                return JSONResponse({"erro": "acesso negado"}, status_code=exc.status)
+        return await call_next(request)
+
+
 class _Cabecalhos(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         resposta = await call_next(request)
@@ -650,7 +691,7 @@ class _Cabecalhos(BaseHTTPMiddleware):
         return resposta
 
 
-def criar_app(web_dir: Path = WEB_DIR) -> Starlette:
+def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
     web_dir = Path(web_dir)
 
     async def front(request: Request) -> Response:
@@ -668,6 +709,7 @@ def criar_app(web_dir: Path = WEB_DIR) -> Starlette:
         return FileResponse(indice)
 
     rotas = [
+        Route("/api/eu", eu),
         Route("/api/estado", estado),
         Route("/api/propostas", propostas),
         Route("/api/propostas/aprovar", aprovar, methods=["POST"]),
@@ -692,7 +734,8 @@ def criar_app(web_dir: Path = WEB_DIR) -> Starlette:
         Route("/", front),
         Route("/{caminho:path}", front),
     ]
-    return Starlette(routes=rotas, middleware=[Middleware(_Cabecalhos)])
+    return Starlette(routes=rotas, middleware=[Middleware(_Cabecalhos),
+                                           Middleware(_Identidade, identificador=identificador or _identificador_do_ambiente)])
 
 
 app = criar_app()

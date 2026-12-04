@@ -1,0 +1,84 @@
+"""Identidade pelo Cloudflare Access: confere o JWT (RS256) e traduz o e-mail em papel.
+
+O papel vem de um mapa e-mail -> papel; quem não está no mapa é recusado, nunca recebe papel padrão.
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Dict, Literal, Optional
+
+import jwt
+import yaml
+from jwt.algorithms import RSAAlgorithm
+
+Papel = Literal["mantenedor", "colaboradora"]
+PAPEIS = ("mantenedor", "colaboradora")
+CABECALHO = "Cf-Access-Jwt-Assertion"
+
+
+@dataclass(frozen=True)
+class Identidade:
+    email: str
+    papel: Papel
+
+
+class AcessoNegado(Exception):
+    def __init__(self, status: int, motivo: str):
+        super().__init__(motivo)
+        self.status = status
+
+
+class ChavesAccess:
+    """Chaves públicas do time (`/cdn-cgi/access/certs`), em cache por 1 h."""
+
+    def __init__(self, equipe: str = "", buscar: Optional[Callable[[], dict]] = None, ttl: float = 3600,
+                 relogio: Callable[[], float] = time.monotonic):
+        self._buscar = buscar or (lambda: self._baixar(equipe))
+        self._ttl, self._relogio = ttl, relogio
+        self._chaves: Dict[str, object] = {}
+        self._carregada = float("-inf")
+
+    @staticmethod
+    def _baixar(equipe: str) -> dict:
+        with urllib.request.urlopen(f"https://{equipe}/cdn-cgi/access/certs", timeout=10) as r:
+            return json.load(r)
+
+    def chave(self, kid: str):
+        if self._relogio() - self._carregada > self._ttl or kid not in self._chaves:
+            self._chaves = {j["kid"]: RSAAlgorithm.from_jwk(json.dumps(j)) for j in self._buscar()["keys"]}
+            self._carregada = self._relogio()
+        if kid not in self._chaves:
+            raise AcessoNegado(401, "chave desconhecida")
+        return self._chaves[kid]
+
+
+def ler_mapa(caminho: Path) -> Dict[str, Papel]:
+    dados = yaml.safe_load(Path(caminho).read_text(encoding="utf-8")) or {}
+    if not isinstance(dados, dict) or any(p not in PAPEIS for p in dados.values()):
+        raise ValueError(f"mapa de papéis inválido; papéis aceitos: {', '.join(PAPEIS)}")
+    return {str(e).strip().lower(): p for e, p in dados.items()}
+
+
+def identificar(token: Optional[str], *, chaves: ChavesAccess, audiencia: str, mapa: Dict[str, Papel],
+                agora: datetime) -> Identidade:
+    if not token:
+        raise AcessoNegado(401, "sem token")
+    try:
+        kid = jwt.get_unverified_header(token).get("kid") or ""
+        # a validade é conferida abaixo contra `agora`, para o relógio ser injetável
+        dados = jwt.decode(token, chaves.chave(kid), algorithms=["RS256"], audience=audiencia,
+                           options={"verify_exp": False, "require": ["exp"]})
+    except jwt.PyJWTError as exc:
+        raise AcessoNegado(401, "token inválido") from exc
+    if not isinstance(dados["exp"], (int, float)) or dados["exp"] <= agora.timestamp():
+        raise AcessoNegado(401, "token vencido")
+    email = str(dados.get("email") or "").strip().lower()
+    papel = mapa.get(email)
+    if papel is None:
+        raise AcessoNegado(403, "e-mail sem papel")
+    return Identidade(email, papel)
