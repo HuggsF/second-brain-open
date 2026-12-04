@@ -16,3 +16,4 @@ aplica: sim
 | [ADR-007](ADR-007-confirmacao-pelo-telegram.md) | O aviso de confirmação vai por um bot do Telegram do próprio mantenedor | aceito |
 | [ADR-008](ADR-008-politica-de-autonomia.md) | A política de autonomia aprova sozinha a triagem de baixo risco; o resto vai ao mantenedor | proposto |
 | [ADR-009](ADR-009-diario-recebe-demandas-sem-zdr.md) | O Diário pode ver demandas e dados pessoais mesmo sem ZDR | aceito |
+| [ADR-011](ADR-011-claude-code-pela-assinatura.md) | Sessões do Claude Code pela assinatura, num contêiner isolado | aceito |
