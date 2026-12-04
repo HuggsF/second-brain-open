@@ -1,4 +1,4 @@
-import type { Eu } from "./tipos.ts";
+import type { Atuando, Custo, Eu, Pendencia, Saude } from "./tipos.ts";
 
 export interface ErroDaApi extends Error { dados: Record<string, unknown>; status: number }
 
@@ -44,10 +44,10 @@ export const api = {
     postar(`/api/execucoes/${enc(id)}/responder`, { resposta, passo }),
   confirmacao: (codigo: string) => pedir(`/api/confirmacoes/${enc(codigo)}`),
   responder: (codigo: string, corpo: unknown) => postar(`/api/confirmacoes/${enc(codigo)}`, corpo),
-  custo: () => pedir("/api/custo"),
-  saude: () => pedir("/api/saude"),
-  atuando: () => pedir("/api/atuando"),
-  pendencias: () => pedir("/api/pendencias"),
+  custo: () => pedir<Custo>("/api/custo"),
+  saude: () => pedir<Saude>("/api/saude"),
+  atuando: () => pedir<Atuando>("/api/atuando"),
+  pendencias: () => pedir<{ pendencias: Pendencia[] }>("/api/pendencias"),
   chat: (pergunta: string, demanda?: string) => postar("/api/chat", { pergunta, demanda }),
   chamados: () => pedir("/api/chamados"),
   chamado: (id: string) => pedir(chamado(id)),

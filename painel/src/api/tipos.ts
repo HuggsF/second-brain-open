@@ -16,3 +16,23 @@ export interface Artefato {
   id: string; sha256: string; mime: string; tamanho: number; nome: string;
   vinculos: Array<{ tipo: "chamado" | "demanda"; id: string }>; meta?: Enriquecimento;
 }
+
+// Respostas de /api/custo, /api/saude, /api/atuando e /api/pendencias (backend/painel_api.py).
+export interface PontoDeCusto { dia: string; gasto: number }
+interface Janela { gasto: number; limite: number; restante: number }
+export interface Custo {
+  estado: string; dia: Janela; mes: Janela;
+  por_demanda: Array<{ demanda: string; gasto: number; teto: number }>;
+  por_agente: Array<{ agente: string; gasto: number; teto: number }>;
+  historico: PontoDeCusto[];
+}
+export interface Saude {
+  servicos: Array<{ servico: string; ultimo_pulso: string; atrasado: boolean }>;
+  travas_hoje: { bloqueios: number; lentas: number };
+  pausado: boolean;
+}
+export interface Atuando {
+  donos: Array<{ dono: string; execucoes_ativas: number; ultima: string }>;
+  esperando: Array<{ demanda: string; motivo: string; desde: string }>;
+}
+export interface Pendencia { tipo: "proposta" | "execucao" | "aprovacao"; id: string; titulo: string; desde: string; link: string }
