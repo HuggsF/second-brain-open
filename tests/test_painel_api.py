@@ -73,6 +73,17 @@ class PainelApiTests(unittest.TestCase):
         self.assertTrue((self.vault / "decisoes" / "2026-12-02-ideia.md").exists())
         self.sync_mock.assert_called_once()
 
+    def test_aprovar_e_recusar_gravam_quem_no_frontmatter(self):
+        import yaml
+        quem = "painel:mantenedor:local@exemplo.test"
+        r = self.client.post("/api/propostas/aprovar", json={"caminho": self.rel, "destino": "decisoes"})
+        bloco = (self.vault / r.json()["caminho"]).read_text(encoding="utf-8").split("---", 2)[1]
+        self.assertEqual(yaml.safe_load(bloco)["aprovado_por"], quem)
+        outra = inbox.propor(self.vault, "openbot", "Outra", "Texto.", agora=AGORA)
+        r = self.client.post("/api/propostas/recusar", json={"caminho": outra.relative_to(self.vault).as_posix()})
+        bloco = (self.vault / r.json()["caminho"]).read_text(encoding="utf-8").split("---", 2)[1]
+        self.assertEqual(yaml.safe_load(bloco)["recusado_por"], quem)
+
     def test_recusar_move_para_recusadas(self):
         resposta = self.client.post("/api/propostas/recusar", json={"caminho": self.rel})
         self.assertEqual(resposta.status_code, 200)

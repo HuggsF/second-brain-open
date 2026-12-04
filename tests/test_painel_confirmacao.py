@@ -67,6 +67,15 @@ class PainelConfirmacaoTests(unittest.TestCase):
         tipos = [(e.tipo, e.quem) for e in Eventos(self.banco).pendentes("teste")]
         self.assertEqual(tipos, [("confirmacao.respondida", "painel:mantenedor:local@exemplo.test"), ("fase.mudou", "painel:mantenedor:local@exemplo.test")])
 
+    def test_aprovada_por_vem_do_papel_da_identidade(self):
+        from backend import painel_api
+        from core.acesso import Identidade
+        cliente = TestClient(painel_api.criar_app(
+            web_dir=self.base / "web", identificador=lambda t: Identidade("pessoa@exemplo.test", "colaboradora")))
+        r = cliente.post(self._url(), json={"resposta": "aprovada"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.svc.get_demand(self.d.id).artefacts["triagem"]["aprovada_por"], "colaboradora")
+
     def test_trocar_trilha_na_aprovacao(self):
         r = self._responder({"resposta": "aprovada", "trilha": "leve"})
         self.assertEqual(r.status_code, 200, r.text)

@@ -164,15 +164,16 @@ def _mover(origem: Path, pasta: Path, campos: Dict) -> Path:
     raise PropostaRecusada("nomes demais iguais no destino")
 
 
-def aprovar(vault: Path, caminho: str, destino: str) -> Path:
+def aprovar(vault: Path, caminho: str, destino: str, quem: str | None = None) -> Path:
     """Move a proposta para `destino` (uma de DESTINOS) com status 'ativo'."""
     if destino not in DESTINOS:
         raise PropostaRecusada("destino inválido")
     arquivo = _pendente(vault, caminho)
-    return _mover(arquivo, Path(vault) / destino, {"type": destino, "status": "ativo"})
+    campos = {"type": destino, "status": "ativo", **({"aprovado_por": quem} if quem else {})}
+    return _mover(arquivo, Path(vault) / destino, campos)
 
 
-def recusar(vault: Path, caminho: str) -> Path:
+def recusar(vault: Path, caminho: str, quem: str | None = None) -> Path:
     """Move a proposta para inbox/_recusadas com status 'recusada'. Nada é apagado."""
     arquivo = _pendente(vault, caminho)
-    return _mover(arquivo, Path(vault) / PASTA / RECUSADAS, {"status": "recusada"})
+    return _mover(arquivo, Path(vault) / PASTA / RECUSADAS, {"status": "recusada", **({"recusado_por": quem} if quem else {})})

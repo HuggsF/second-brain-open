@@ -161,7 +161,7 @@ async def aprovar(request: Request) -> JSONResponse:
     if corpo is None:
         return JSONResponse({"erro": "envie JSON"}, status_code=415)
     try:
-        destino = inbox.aprovar(settings.vault_dir, corpo.get("caminho"), corpo.get("destino"))
+        destino = inbox.aprovar(settings.vault_dir, corpo.get("caminho"), corpo.get("destino"), ator(request))
     except inbox.PropostaRecusada as exc:
         return JSONResponse({"erro": str(exc)}, status_code=400)
     sincronizar_indice()
@@ -173,7 +173,7 @@ async def recusar(request: Request) -> JSONResponse:
     if corpo is None:
         return JSONResponse({"erro": "envie JSON"}, status_code=415)
     try:
-        destino = inbox.recusar(settings.vault_dir, corpo.get("caminho"))
+        destino = inbox.recusar(settings.vault_dir, corpo.get("caminho"), ator(request))
     except inbox.PropostaRecusada as exc:
         return JSONResponse({"erro": str(exc)}, status_code=400)
     return JSONResponse({"caminho": destino.relative_to(settings.vault_dir).as_posix()})
@@ -521,6 +521,7 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
         return aberta
     conf_db, conf, svc, d, triagem = aberta
     resposta = corpo.get("resposta")
+    quem = ator(request)
     if conf.tipo == "briefing":
         notas = corpo.get("notas")
         if not isinstance(notas, dict):
@@ -533,9 +534,8 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
             return JSONResponse({"erro": str(exc)}, status_code=400)
         return JSONResponse({"resposta": "avaliada", "avaliados": n})
     if conf.tipo == "acao":
-        return _responder_acao(conf_db, conf, codigo, resposta, corpo, ator(request))
+        return _responder_acao(conf_db, conf, codigo, resposta, corpo, quem)
     eventos = Eventos(settings.demands_db)
-    quem = ator(request)
     try:
         if resposta == "devolvida":
             conf_db.responder(codigo, "devolvida", _motivo(corpo), _agora())
@@ -550,7 +550,7 @@ async def responder_confirmacao(request: Request) -> JSONResponse:
             raise _Recusa("escolha a trilha")
         if escolhida and trilha != escolhida:
             raise _Recusa(f"a trilha {escolhida} já foi escolhida; troque com 'cli.py demanda trilha'")
-        aprovada, erros = aprovar_triagem(triagem, trilha, "mantenedor", _agora(), _produtos())
+        aprovada, erros = aprovar_triagem(triagem, trilha, request.state.identidade.papel, _agora(), _produtos())
         if erros:
             return JSONResponse({"erro": "a triagem ainda não vale", "faltando": erros}, status_code=422)
         conf_db.responder(codigo, "aprovada", "", _agora())
