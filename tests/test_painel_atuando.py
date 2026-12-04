@@ -78,10 +78,33 @@ def test_pendencias_do_mantenedor(painel, vault):  # noqa: F811
 def test_pendencias_da_colaboradora_filtradas(painel, vault):  # noqa: F811
     cliente, _, ids = painel
     inbox.propor(settings.vault_dir, "teste", "Só do mantenedor", "corpo", agora=AGORA)
-    _aguardando(ids["interno"])  # projeto sem o papel dela
-    _aguardando(ids["sem"])
+    for demanda in (ids["interno"], ids["sem"], ids["portal"]):  # inclusive o projeto dela: agente é do mantenedor
+        _aguardando(demanda)
+        with Confirmacoes(_db())._conectar() as c:
+            Confirmacoes.pedir_acao(c, "enviar aviso", AGORA, demanda=demanda)
     with mock.patch("backend.painel_api._agora", lambda: AGORA):
         assert cliente(COLABORADORA).get("/api/pendencias").json() == {"pendencias": []}
-        eid = _aguardando(ids["portal"])  # projeto dela
-        j = cliente(COLABORADORA).get("/api/pendencias").json()
-    assert [(p["tipo"], p["id"]) for p in j["pendencias"]] == [("execucao", str(eid))]
+        assert cliente(MANTENEDOR).get("/api/pendencias").json()["pendencias"]
+
+
+def test_pendencias_sem_duplicar_execucao_com_aprovacao(painel, vault):  # noqa: F811
+    cliente, _, ids = painel
+    eid = _aguardando(ids["portal"])
+    outra = _aguardando(ids["interno"])
+    with Confirmacoes(_db())._conectar() as c:
+        Confirmacoes.pedir_acao(c, "passo pago", AGORA, execucao_id=eid, demanda=ids["portal"])
+    with mock.patch("backend.painel_api._agora", lambda: AGORA):
+        j = cliente(MANTENEDOR).get("/api/pendencias").json()
+    assert sorted((p["tipo"], p["titulo"]) for p in j["pendencias"]) == [
+        ("aprovacao", "passo pago"), ("execucao", "gerar relatório")]
+    assert [p["id"] for p in j["pendencias"] if p["tipo"] == "execucao"] == [str(outra)]
+
+
+def test_pendencias_checkpoint_malformado_nao_derruba(painel, vault):  # noqa: F811
+    cliente, _, ids = painel
+    eid = _aguardando(ids["portal"])
+    with sqlite3.connect(_db()) as c:
+        c.execute("UPDATE execucoes SET checkpoint = 'não é json' WHERE id = ?", (eid,))
+    r = cliente(MANTENEDOR).get("/api/pendencias")
+    assert r.status_code == 200
+    assert [(p["id"], p["titulo"]) for p in r.json()["pendencias"]] == [(str(eid), f"execução {eid}")]

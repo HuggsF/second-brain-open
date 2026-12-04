@@ -788,35 +788,35 @@ async def atuando(request: Request) -> JSONResponse:
 
 
 async def pendencias(request: Request) -> JSONResponse:
-    """O que espera decisão: o mantenedor vê tudo; a colaboradora só o que é de demanda de projeto dela."""
+    """O que espera decisão do mantenedor. Execução e aprovação de agente são só dele; a colaboradora recebe lista
+    vazia até as aprovações de rascunho chegarem com as skills."""
     from core.nucleo import banco
-    mantenedor = request.state.identidade.papel == "mantenedor"
+    if request.state.identidade.papel != "mantenedor":
+        return JSONResponse({"pendencias": []})
     db, agora = settings.demands_db, _agora().isoformat(timespec="seconds")
     banco.preparar(db)
-    itens = []
-    if mantenedor:  # proposta não tem projeto: é só do mantenedor
-        itens += [{"tipo": "proposta", "id": p["caminho"], "titulo": p["titulo"], "desde": p["coletado_em"],
-                   "link": "/caixa"} for p in inbox.listar(settings.vault_dir)]
+    itens = [{"tipo": "proposta", "id": p["caminho"], "titulo": p["titulo"], "desde": p["coletado_em"],
+              "link": "/caixa"} for p in inbox.listar(settings.vault_dir)]
     c = banco.conectar(db)
     try:
-        for id_, demanda, cp, atualizada in c.execute(
-                "SELECT id, demanda, checkpoint, atualizada FROM execucoes WHERE estado = ? ORDER BY id",
-                (Estado.AGUARDANDO_APROVACAO.value,)):
-            objetivo = str(json.loads(cp).get("objetivo") or "")
+        abertas = c.execute("SELECT id, demanda, tipo, descricao, criada, execucao_id FROM aprovacoes"
+                            " WHERE respondida_em IS NULL AND expira > ? ORDER BY id", (agora,)).fetchall()
+        cobertas = {a[5] for a in abertas if a[5] is not None}  # a aprovação já representa a execução parada
+        for id_, cp, atualizada in c.execute("SELECT id, checkpoint, atualizada FROM execucoes WHERE estado = ?"
+                                             " ORDER BY id", (Estado.AGUARDANDO_APROVACAO.value,)):
+            if id_ in cobertas:
+                continue
+            try:
+                objetivo = str(json.loads(cp).get("objetivo") or "")
+            except (ValueError, AttributeError):
+                objetivo = ""
             itens.append({"tipo": "execucao", "id": str(id_), "titulo": objetivo or f"execução {id_}",
-                          "desde": atualizada, "link": "/execucoes", "demanda": demanda})
-        for id_, demanda, tipo, descricao, criada in c.execute(
-                "SELECT id, demanda, tipo, descricao, criada FROM aprovacoes WHERE respondida_em IS NULL"
-                " AND expira > ? ORDER BY id", (agora,)):
+                          "desde": atualizada, "link": "/execucoes"})
+        for id_, demanda, tipo, descricao, criada, _ in abertas:
             itens.append({"tipo": "aprovacao", "id": str(id_), "titulo": descricao or tipo, "desde": criada,
-                          "link": f"/demandas/{demanda}", "demanda": demanda})
+                          "link": f"/demandas/{demanda}"})
     finally:
         c.close()
-    if not mantenedor:
-        svc = _servico()
-        itens = [i for i in itens if i["tipo"] != "proposta" and _ve(request, svc.get_demand(i["demanda"]))]
-    for i in itens:
-        i.pop("demanda", None)
     return JSONResponse({"pendencias": itens})
 
 
