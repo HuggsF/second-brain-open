@@ -395,21 +395,12 @@ for s in huggsos-painel cerebro-mcp; do
   printf '%-16s %s\n' "$s" "$(systemctl is-active "$s" || true)"
   [ "$(systemctl is-active "$s" || true)" = active ] || falhou=1
 done
-for rota in projetos demandas; do
-  saida=$(sudo -u "$DONO" curl -s -w '\n%{http_code}' --unix-socket "$SOQUETE" "http://x/api/$rota" || true)
-  codigo=${saida##*$'\n'}
-  corpo=${saida%$'\n'*}
-  resumo=$(printf '%s' "$corpo" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-if "projetos" in d:
-    assert d["projetos"], "nenhuma ficha"
-    print(len(d["projetos"]), "fichas:", ", ".join(p["slug"] for p in d["projetos"]))
-else:
-    print(sum(len(v) for v in d["fases"].values()), "demandas")
-' 2>&1) || { resumo="JSON inválido ou vazio: $resumo"; falhou=1; }
-  echo "/api/$rota -> $codigo; $resumo"
-  [ "$codigo" = 200 ] || falhou=1
+# Sem o JWT do Access o socket não mostra dados: confere que o front sai e que a API recusa quem não se identifica.
+for par in "/ 200" "/api/eu 401" "/api/demandas 401"; do
+  set -- $par
+  codigo=$(sudo -u "$DONO" curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SOQUETE" "http://x$1" || true)
+  echo "$1 -> $codigo (esperado $2)"
+  [ "$codigo" = "$2" ] || falhou=1
 done
 if sudo -u openbot curl -s -o /dev/null --unix-socket "$SOQUETE" http://x/api/projetos 2>/dev/null; then
   echo "openbot ALCANÇOU o painel: isso não pode acontecer"; falhou=1
