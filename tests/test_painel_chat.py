@@ -179,3 +179,27 @@ def test_nota_com_caminho_de_ficha_nao_abre_nem_escapa(chat):
     c = cliente(MANTENEDOR)
     for caminho in ("fichas/portal/ficha.md", "fichas/../../segredo.md", "fichas/%2e%2e/x.md"):
         assert c.get("/api/nota", params={"caminho": caminho}).status_code == 404
+
+
+def test_nota_do_vault_em_pasta_fichas_nao_vira_ficha(tmp_path):
+    """Fichas fora do vault + `vault/fichas/portal/`: a nota do vault teria a chave de uma ficha visível.
+    O sync recusa (nada some calado) e a nota nunca chega às fontes nem ao prompt da colaboradora."""
+    from core.conversa import responder
+    from core.hasher import ColisaoDeFichas
+    vault, fichas = tmp_path / "vault", tmp_path / "fichas"
+    (vault / "fichas" / "portal").mkdir(parents=True)
+    (vault / "fichas" / "portal" / "infiltrada.md").write_text(
+        "# Infiltrada\n\n## Fila\n\nPedidos fila despacho MARCAVAULT.\n", encoding="utf-8")
+    (fichas / "portal").mkdir(parents=True)
+    (fichas / "portal" / "ficha.md").write_text(FICHAS["portal/ficha.md"], encoding="utf-8")
+    indice = IndiceTexto(tmp_path / "i.db")
+    with pytest.raises(ColisaoDeFichas, match="fichas/portal/infiltrada.md"):
+        SyncEngine(lock_path=tmp_path / "sync.lock", store=indice, vault_dir=vault, fichas_dir=fichas).sync_vault(
+            verbose=False)
+    assert "fichas/portal/infiltrada.md" not in indice.manifesto()
+    gerador = Gerador()
+    with mock.patch.object(settings, "retrieval_min_score", 0.0), mock.patch.object(settings, "retrieval_max_drop", 1.0):
+        r = responder("pedidos fila despacho", None, COLABORADORA, pastas=["fichas/portal"],
+                      retriever=BrainRetriever(store=indice, vault_dir=vault, fichas_dir=fichas, generator=gerador))
+    assert "fichas/portal/infiltrada.md" not in [f["file_path"] for f in r["fontes"]]
+    assert not any("MARCAVAULT" in u for u in gerador.chamadas)
