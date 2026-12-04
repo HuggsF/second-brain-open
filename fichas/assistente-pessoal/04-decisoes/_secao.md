@@ -17,3 +17,4 @@ aplica: sim
 | [ADR-008](ADR-008-politica-de-autonomia.md) | A política de autonomia aprova sozinha a triagem de baixo risco; o resto vai ao mantenedor | proposto |
 | [ADR-009](ADR-009-diario-recebe-demandas-sem-zdr.md) | O Diário pode ver demandas e dados pessoais mesmo sem ZDR | aceito |
 | [ADR-010](ADR-010-painel-com-seis-telas.md) | O painel fica com seis telas, cada uma com feature e roadmap em `docs/painel/` | aceito |
+| [ADR-012](ADR-012-esteira-como-sessao-do-claude-code.md) | O Esteira roda como sessão do Claude Code, e o orquestrador pode mandar demanda a ele | proposto |
