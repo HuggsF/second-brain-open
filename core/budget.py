@@ -260,25 +260,6 @@ def equivalente_por_trace(db_path: str | Path, trace_ids: list[str]) -> dict[str
 _SENDER_PAPEL = "papel:"
 
 
-def registrar_gasto_do_papel(db_path: str | Path, papel: str, usd: float, trace_id: str,
-                             agora: datetime | None = None) -> bool:
-    """Grava no custo geral o gasto de um papel (sender ``papel:<papel>``); conta também no teto do dia e do mês."""
-    if usd < 0:
-        raise ValueError("usd deve ser >= 0")
-    conn = _conectar(db_path, timeout=5)
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute(_CREATE_TABLE)
-        conn.execute(_CREATE_INDEX)
-        cur = conn.execute(_INSERT, (
-            f"{_SENDER_PAPEL}{papel}:{trace_id}", _to_utc_iso(agora.isoformat() if agora else None), trace_id,
-            "chat", f"{_SENDER_PAPEL}{papel}", "huggsos", "chat", "cloud", 0, 0, float(usd), float(usd)))
-        conn.commit()
-        return cur.rowcount == 1
-    finally:
-        conn.close()
-
-
 def restante_do_papel(db_path: str | Path, config: BudgetConfig, papel: str, agora: datetime) -> float | None:
     """O que o papel ainda pode gastar hoje (UTC); ``None`` = sem teto (só o mantenedor)."""
     if papel == "mantenedor":

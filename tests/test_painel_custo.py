@@ -1,4 +1,5 @@
 """Rotas /api/custo e /api/saude do painel (só mantenedor) e o teto do chat por papel."""
+import uuid
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
@@ -8,9 +9,19 @@ from starlette.testclient import TestClient
 from config import settings
 from core.cost import CostRecord
 from core.acesso import Identidade
-from core.budget import BudgetConfig, BudgetTracker, registrar_gasto_do_papel, restante_do_papel
+from core.budget import BudgetConfig, BudgetTracker, restante_do_papel
 from core.nucleo import banco
 from core.nucleo.execucoes import Execucoes
+
+
+def _gasto_do_papel(db, papel, usd, agora=None):
+    """Gasto do papel como a produção grava: `BudgetTracker.record` com `sender="papel:<papel>"`."""
+    t = BudgetTracker(db, BudgetConfig())
+    t.record(CostRecord(model="m", tier="cloud", tokens_in=0, tokens_out=0, ms=0, paid_equivalent_usd=usd,
+                        actual_usd=usd), envelope_id=uuid.uuid4().hex, sender=f"papel:{papel}",
+             ts=agora.isoformat() if agora else None)
+    t.close()
+
 
 MANTENEDOR = Identidade("mantenedor@exemplo.test", "mantenedor")
 COLABORADORA = Identidade("pessoa@exemplo.test", "colaboradora")
@@ -76,8 +87,8 @@ def test_teto_da_colaboradora_padrao_zero(tmp_path):
 def test_gasto_do_papel_desconta_so_do_dia(tmp_path):
     db = tmp_path / "b.db"
     cfg = BudgetConfig(colaboradora_dia_usd=0.10)
-    assert registrar_gasto_do_papel(db, "colaboradora", 0.04, "t1", AGORA)
-    registrar_gasto_do_papel(db, "colaboradora", 0.50, "t0", AGORA - timedelta(days=1))
+    _gasto_do_papel(db, "colaboradora", 0.04, AGORA)
+    _gasto_do_papel(db, "colaboradora", 0.50, AGORA - timedelta(days=1))
     assert restante_do_papel(db, cfg, "colaboradora", AGORA) == pytest.approx(0.06)
-    registrar_gasto_do_papel(db, "colaboradora", 0.20, "t2", AGORA)
+    _gasto_do_papel(db, "colaboradora", 0.20, AGORA)
     assert restante_do_papel(db, cfg, "colaboradora", AGORA) == 0.0

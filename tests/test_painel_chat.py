@@ -1,4 +1,5 @@
 """Rota /api/chat do painel: só responde, com fontes, e o teto do papel vale antes de qualquer chamada paga."""
+import uuid
 import sqlite3
 from types import SimpleNamespace
 from datetime import datetime, timezone
@@ -10,7 +11,7 @@ from starlette.testclient import TestClient
 
 from config import settings
 from core.acesso import Identidade
-from core.budget import BudgetConfig, BudgetTracker, registrar_gasto_do_papel, restante_do_papel
+from core.budget import BudgetConfig, BudgetTracker, restante_do_papel
 from core.cost import CostRecord
 from core.indice_texto import IndiceTexto
 from core.local_tasks.ollama_client import Completion
@@ -18,6 +19,16 @@ from core.local_tasks.providers import FallbackClient, ProviderSpec
 from core.local_tasks.answer import AnswerResult
 from core.retriever import BrainRetriever
 from ingestion.sync import SyncEngine
+
+
+def _gasto_do_papel(db, papel, usd, agora=None):
+    """Gasto do papel como a produção grava: `BudgetTracker.record` com `sender="papel:<papel>"`."""
+    t = BudgetTracker(db, BudgetConfig())
+    t.record(CostRecord(model="m", tier="cloud", tokens_in=0, tokens_out=0, ms=0, paid_equivalent_usd=usd,
+                        actual_usd=usd), envelope_id=uuid.uuid4().hex, sender=f"papel:{papel}",
+             ts=agora.isoformat() if agora else None)
+    t.close()
+
 
 MANTENEDOR = Identidade("mantenedor@exemplo.test", "mantenedor")
 COLABORADORA = Identidade("pessoa@exemplo.test", "colaboradora")
@@ -105,7 +116,7 @@ def test_chat_responde_com_fontes(chat):
 
 def test_chat_teto_esgotado_429_sem_chamada(chat):
     cliente, gerador, db, _ = chat
-    registrar_gasto_do_papel(db, "colaboradora", 0.05, "t0")
+    _gasto_do_papel(db, "colaboradora", 0.05)
     r = cliente(COLABORADORA).post("/api/chat", json={"pergunta": "pedidos fila despacho"})
     assert r.status_code == 429
     assert r.json() == {"erro": "teto do chat atingido"}
