@@ -110,3 +110,15 @@ def test_triagem_sem_produto_tem_erro_quando_ha_catalogo():
 def test_sem_catalogo_nao_confere_produto():
     assert erros_triagem(_triagem(produto="qualquer")) == []
     assert erros_triagem(_triagem(produto="qualquer"), produtos=None) == []
+
+
+def test_aprovar_triagem_preenche_trilha_e_aprovador():
+    from datetime import datetime, timezone
+    from core.triagem import aprovar_triagem
+    pendente = _triagem(trilha="", aprovada_por="", aprovada_em="")
+    nova, erros = aprovar_triagem(pendente, "leve", " mantenedor ", datetime(2026, 12, 2, tzinfo=timezone.utc), None)
+    assert erros == []
+    assert (nova["trilha"], nova["aprovada_por"], nova["aprovada_em"]) == ("leve", "mantenedor", "2026-12-02T00:00:00+00:00")
+    assert pendente["aprovada_por"] == ""
+    _, erros = aprovar_triagem(pendente, "nenhuma", "mantenedor", datetime(2026, 12, 2, tzinfo=timezone.utc), None)
+    assert erros

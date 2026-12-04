@@ -4,6 +4,10 @@ python-dotenv>=1.0.0
 rich>=13.7.0
 click>=8.1.7
 fastmcp==4.0.11
+# Painel HuggsOS (backend/painel_api.py); já vêm com o fastmcp, mas são usados direto
+starlette>=0.40
+uvicorn>=0.30
+python-multipart>=0.0.9  # Starlette request.form() (upload de artefatos)
 watchdog>=4.0.0
 
 paramiko>=3.0,<5
@@ -17,3 +21,6 @@ pytest-asyncio>=0.23
 
 # WebSocket server — Nexus Agent Office integration
 websockets>=12.0
+
+# Identidade do painel (Cloudflare Access)
+PyJWT[crypto]>=2.8

@@ -80,6 +80,14 @@ _SIM_PROIBIDO: dict[Trilha, tuple[str, ...]] = {
 }
 
 
+def aprovar_triagem(atual: dict, trilha: str, por: str, agora, produtos: Collection[str] | None
+                    ) -> tuple[dict, list[str]]:
+    """A triagem *atual* aprovada por *por* na *trilha*, e os erros que a impedem de valer."""
+    triagem = {**atual, "trilha": trilha, "aprovada_por": (por or "").strip(),
+               "aprovada_em": agora.isoformat(timespec="seconds")}
+    return triagem, erros_triagem(triagem, produtos)
+
+
 def artefatos_exigidos(trilha: Trilha, origem: str, destino: str, t1: bool, t2: bool,
                        t3: bool, mais_de_uma_sprint: bool) -> list[str]:
     trilha = Trilha(trilha)

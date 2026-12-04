@@ -41,6 +41,18 @@ class TestBudgetConfig:
         assert c.warn_pct == 0.80
         assert c.critical_pct == 0.95
 
+    def test_tetos_por_demanda_e_por_agente(self):
+        c = BudgetConfig()
+        assert (c.por_demanda_usd, c.por_agente_dia_usd) == (0.50, 0.25)
+        with pytest.raises(ValueError):
+            BudgetConfig(por_demanda_usd=-1)
+        with pytest.raises(ValueError):
+            BudgetConfig(por_agente_dia_usd=-0.01)
+
+    def test_tracker_expoe_o_config(self):
+        cfg = BudgetConfig(daily_usd=1.0)
+        assert FailedBudgetTracker(cfg).config is cfg
+
     def test_negative_daily_raises(self):
         with pytest.raises(ValueError, match="daily_usd"):
             BudgetConfig(daily_usd=-1)
@@ -499,3 +511,13 @@ def test_registrar_custos_assinatura_em_lote_numa_conexao(tmp_path, monkeypatch)
     assert len(conexoes) == 1
     monkeypatch.setattr(budget.sqlite3, "connect", original)
     assert equivalente_por_trace(db, ["t"]) == {"t": 1.0}
+
+
+def test_pasta_do_banco_e_criada_quando_nao_existe(tmp_path):
+    from datetime import datetime, timezone
+    from core.budget import BudgetConfig, BudgetTracker, restante_do_papel
+    agora = datetime.now(timezone.utc)
+    cfg = BudgetConfig()
+    BudgetTracker(tmp_path / "a" / ".runtime" / "budget.db", cfg).close()
+    db2 = tmp_path / "c" / ".runtime" / "budget.db"
+    assert restante_do_papel(db2, cfg, "colaboradora", agora) is not None

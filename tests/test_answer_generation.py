@@ -136,7 +136,7 @@ class TestProfileGenerator(unittest.TestCase):
                 mock.patch("core.retriever.generate_answer") as generate:
             _profile_generator("sys", "usr")
         budget.assert_called_once_with(prof)
-        generate.assert_called_once_with("sys", "usr", profile=prof, budget_tracker=tracker)
+        generate.assert_called_once_with("sys", "usr", profile=prof, budget_tracker=tracker, sender="retriever")
 
 
 if __name__ == "__main__":

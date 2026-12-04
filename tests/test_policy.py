@@ -108,3 +108,32 @@ class TestDecide(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPagoEEnvioExterno(unittest.TestCase):
+    def setUp(self):
+        papel = next(iter(TOOL_REGISTRY))
+        self.identidade = f"agent:{papel}"
+        for alvo, valor in ((TOOL_CLASSES, {"modelo_pago": ToolClass.PAID, "enviar_fora": ToolClass.EXTERNAL_SEND}),
+                            (TOOL_REGISTRY, {papel: list(TOOL_REGISTRY[papel]) + ["modelo_pago", "enviar_fora"]})):
+            troca = mock.patch.dict(alvo, valor)
+            troca.start()
+            self.addCleanup(troca.stop)
+
+    def test_pago_sobe_por_padrao_e_passa_dentro_do_limite(self):
+        v = decide(self.identidade, "modelo_pago", {"custo_estimado_usd": 0.01})
+        self.assertEqual((v.decision, v.reason), (Decision.ESCALATE, Reason.paid_needs_human))
+        v = decide(self.identidade, "modelo_pago", {"custo_estimado_usd": 0.01}, limite_automatico_usd=0.05)
+        self.assertEqual((v.decision, v.reason), (Decision.APPROVE, Reason.paid_within_limit))
+        v = decide(self.identidade, "modelo_pago", {"custo_estimado_usd": 0.06}, limite_automatico_usd=0.05)
+        self.assertEqual(v.decision, Decision.ESCALATE)
+
+    def test_pago_sem_estimativa_valida_e_negado(self):
+        for args in ({}, {"custo_estimado_usd": "0.01"}, {"custo_estimado_usd": -1}, {"custo_estimado_usd": True},
+                     {"custo_estimado_usd": float("nan")}, None):
+            v = decide(self.identidade, "modelo_pago", args, limite_automatico_usd=1.0)
+            self.assertEqual(v.decision, Decision.DENY, args)
+
+    def test_envio_externo_sempre_sobe(self):
+        v = decide(self.identidade, "enviar_fora", {}, limite_automatico_usd=100.0)
+        self.assertEqual((v.decision, v.reason), (Decision.ESCALATE, Reason.external_send_needs_human))

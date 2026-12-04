@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 from core import events, tracing
 from core.events import publish
 from core.policy import Decision, Reason, Verdict, decide, parse_identity
-from core.tools import IMPLEMENTATIONS
+from core.tools import CONTENT_ARGS, IMPLEMENTATIONS
 
 _SERVER = "broker"
 
@@ -301,7 +301,8 @@ async def call(identity: str, tool: str, args: dict, task_id: Optional[str] = No
                 "status": status,
                 "duration_ms": int((time.perf_counter() - started) * 1000),
                 "caller": state.caller,
-                "args": tracing.redact_args(args if isinstance(args, dict) else None),
+                "args": tracing.redact_args(args if isinstance(args, dict) else None,
+                                            CONTENT_ARGS.get(tool_name, frozenset())),
                 "error_type": error_type,
             }, trace_path)
 

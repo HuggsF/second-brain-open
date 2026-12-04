@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.vault_docs import DocError, resolve_relative
+from core.vault_docs import DocError, resolve_indexed
 
 __all__ = ["Citation", "build_citations", "gaps_for", "select_hits"]
 
@@ -59,10 +59,10 @@ def select_hits(hits: list[dict], *, min_score: float, max_drop: float, max_per_
     return selected
 
 
-def _current_sha256(vault_dir: Path, document: str) -> str | None:
+def _current_sha256(vault_dir: Path, document: str, fichas_dir: Path | None = None) -> str | None:
     """SHA-256 dos bytes do arquivo atual; None se o caminho for recusado, ausente ou ilegivel."""
     try:
-        path = resolve_relative(vault_dir, document)
+        path = resolve_indexed(vault_dir, fichas_dir, document)
     except DocError:
         return None
     if path is None:
@@ -73,7 +73,7 @@ def _current_sha256(vault_dir: Path, document: str) -> str | None:
         return None
 
 
-def build_citations(hits: list[dict], vault_dir: Path) -> list[Citation]:
+def build_citations(hits: list[dict], vault_dir: Path, fichas_dir: Path | None = None) -> list[Citation]:
     """Uma citacao por hit, na ordem de entrada; `stale` quando o arquivo mudou, sumiu ou nao tem hash gravado."""
     current: dict[str, str | None] = {}
     citations: list[Citation] = []
@@ -81,7 +81,7 @@ def build_citations(hits: list[dict], vault_dir: Path) -> list[Citation]:
         payload = hit["payload"]
         document = payload.get("file_path")
         if document not in current:
-            current[document] = _current_sha256(vault_dir, document)
+            current[document] = _current_sha256(vault_dir, document, fichas_dir)
         indexed = payload.get("doc_sha256")
         now = current[document]
         citations.append(

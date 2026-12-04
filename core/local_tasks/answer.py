@@ -66,13 +66,13 @@ def _text_of(raw: str) -> str:
     return raw.strip()
 
 
-def _record(budget_tracker, cost: CostRecord, trace_id: str | None, pre_state) -> None:
+def _record(budget_tracker, cost: CostRecord, trace_id: str | None, pre_state, sender: str = "retriever") -> None:
     """Grava o custo e alerta se o estado piorou; nunca derruba a resposta."""
     if budget_tracker is None:
         return
     try:
         budget_tracker.record(cost, envelope_id=uuid.uuid4().hex, trace_id=trace_id, task="answer",
-                              sender="retriever", ts=datetime.now(timezone.utc).isoformat())
+                              sender=sender, ts=datetime.now(timezone.utc).isoformat())
     except Exception as exc:
         print(f"[budget] falha ao registrar custo da resposta: {type(exc).__name__}.", file=sys.stderr)
         return
@@ -80,7 +80,7 @@ def _record(budget_tracker, cost: CostRecord, trace_id: str | None, pre_state) -
 
 
 def generate_answer(system: str, user: str, *, profile, client=None, budget_tracker=None,
-                    trace_id: str | None = None) -> AnswerResult:
+                    trace_id: str | None = None, sender: str = "retriever") -> AnswerResult:
     """Gera a resposta pela cadeia do perfil. Nunca levanta: falha vira `model_error`."""
     pre_state = None
     if budget_tracker is not None:
@@ -117,7 +117,7 @@ def generate_answer(system: str, user: str, *, profile, client=None, budget_trac
                      provider_spec=spec, actual_usd=tracked.actual_usd)
     else:
         cost = _cost(profile.local_model, "local", done.tokens_in, done.tokens_out, done.ms, profile)
-    _record(budget_tracker, cost, trace_id, pre_state)
+    _record(budget_tracker, cost, trace_id, pre_state, sender)
 
     text = _text_of(done.text)
     if not text:

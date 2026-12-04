@@ -706,11 +706,11 @@ def _id_demanda(valor: str) -> str:
 
 
 def _servico_demandas():
-    """(serviço, catálogo de produtos) com o banco em `.runtime/demands.db` e o catálogo do perfil ativo."""
+    """(serviço, catálogo de produtos) com o banco de `settings.demands_db` e o catálogo do perfil ativo."""
     from core import demand_lifecycle
     from core.geracao import ligacao
     from core.produtos import ProdutosInvalidos, ler_produtos
-    caminho = settings.base_dir / ".runtime" / "demands.db"
+    caminho = settings.demands_db
     try:
         svc = demand_lifecycle.DemandLifecycleService(caminho)
     except (sqlite3.Error, OSError):
@@ -752,7 +752,7 @@ def _erros_de_demanda(funcao):
         except DocsRegistryError as exc:
             click.echo(str(exc))
         except (sqlite3.Error, OSError):
-            click.echo(f"Não foi possível ler o banco de demandas em {settings.base_dir / '.runtime' / 'demands.db'}.")
+            click.echo(f"Não foi possível ler o banco de demandas em {settings.demands_db}.")
         raise SystemExit(1)
     return embrulho
 
@@ -826,11 +826,18 @@ def demanda_grupo():
 @click.argument("titulo")
 @click.option("--descricao", default="", help="Texto do pedido")
 @click.option("--prioridade", default="medium", show_default=True)
+@click.option("--projeto", default=None, help="Slug da ficha da demanda até a triagem dizer o produto (ADR-009)")
 @_erros_de_demanda
-def demanda_nova(titulo, descricao, prioridade):
+def demanda_nova(titulo, descricao, prioridade, projeto):
     """Cria uma demanda na fase intake."""
+    if projeto is not None and not (re.match(r"^[a-z0-9][a-z0-9-]*$", projeto)
+                                    and (settings.fichas_dir / projeto / "ficha.md").is_file()):
+        click.echo(f"Projeto {projeto} não tem ficha em {settings.fichas_dir}.")
+        raise SystemExit(1)
     svc, _ = _servico_demandas()
     demanda = svc.create_demand(titulo, descricao, source="cli", priority=prioridade)
+    if projeto:
+        svc.update_classification(demanda.id, {"projeto": projeto})
     click.echo(f"Demanda {demanda.id} criada em intake.")
 
 
@@ -920,10 +927,10 @@ def demanda_triar(demanda, arquivo, aprovar_por, trilha):
             click.echo(f"Demanda {d.id} não tem triagem para aprovar.")
             raise SystemExit(1)
         from datetime import datetime, timezone
-        triagem = {**atual, "trilha": trilha, "aprovada_por": aprovar_por.strip(),
-                   "aprovada_em": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        from core.triagem import aprovar_triagem
+        triagem, erros = aprovar_triagem(atual, trilha, aprovar_por, datetime.now(timezone.utc),
+                                         list(produtos) if produtos else None)
         aprovada = True
-        erros = _erros_da_triagem(triagem, produtos)
     if erros:
         click.echo("Triagem recusada:")
         for erro in erros:
@@ -935,6 +942,12 @@ def demanda_triar(demanda, arquivo, aprovar_por, trilha):
     except ValueError as exc:
         click.echo(f"Triagem recusada: {exc}")
         raise SystemExit(1)
+    from core.eventos import Eventos
+    if arquivo is not None:
+        Eventos(settings.demands_db).registrar(d.id, "artefato.entregue", "cli", {"artefato": "triagem"})
+    else:
+        Eventos(settings.demands_db).registrar(d.id, "confirmacao.respondida", "cli",
+                                               {"tipo_confirmacao": "triagem", "resposta": "aprovada"})
     click.echo("Triagem gravada e aprovada." if aprovada else "Triagem gravada (pendente de aprovação).")
 
 
@@ -1118,6 +1131,468 @@ def artefato_eval_cmd(dataset_path, min_valid):
     click.echo(f"Válidos: {validos}/{total} ({fracao:.0%}, mínimo {min_valid:.0%}) | custo_usd total {custo_total:.4f}")
     if fracao < min_valid:
         raise SystemExit(1)
+
+
+@cli.command("despachante")
+@click.option("--uma-vez", is_flag=True, help="Trata os eventos pendentes e sai")
+@click.option("--intervalo", default=2, show_default=True, type=click.IntRange(1, 3600),
+              help="Segundos entre ciclos (a resposta da ponte sai por aqui)")
+def despachante_cmd(uma_vez, intervalo):
+    """Pede ao mantenedor, pelo Telegram, a confirmação das triagens que chegam pendentes (ADR-007)."""
+    import time
+    from datetime import datetime, timezone
+    from core import avisos, despachante, merge_lote, pulsos
+    from core.confirmacoes import Confirmacoes
+    from core.eventos import Eventos
+    link_base = os.environ.get("HUGGSOS_LINK_BASE", "").strip()
+    if not link_base.startswith("https://"):
+        click.echo("Defina HUGGSOS_LINK_BASE com o endereço https do painel.")
+        raise SystemExit(1)
+    svc, _ = _servico_demandas()
+    eventos, confirmacoes = Eventos(settings.demands_db), Confirmacoes(settings.demands_db)
+    while True:
+        try:
+            n = despachante.processar(svc, eventos, confirmacoes, avisos.enviar, link_base, datetime.now(timezone.utc),
+                                      relatar=lambda m: click.echo(f"despachante: {m}", err=True))
+            if n:
+                click.echo(f"despachante: {n} evento(s) tratado(s)")
+            if merge_lote.ligado() and merge_lote.pendentes(settings.demands_db, datetime.now(timezone.utc)):
+                for dem, estado in _aplicar_lote(lambda m: click.echo(f"despachante: {m}", err=True)).items():
+                    click.echo(f"despachante: lote {dem}: {estado}")
+        except Exception as exc:  # um ciclo ruim não derruba o serviço; o systemd guarda o log
+            if pulsos.bloqueio(exc):
+                pulsos.registrar_trava(settings.demands_db, "despachante", datetime.now(timezone.utc), lenta=False)
+            click.echo(f"despachante: ciclo falhou ({type(exc).__name__}: {exc})", err=True)
+        pulsos.bater(settings.demands_db, "despachante", datetime.now(timezone.utc))
+        if uma_vez:
+            return
+        time.sleep(intervalo)
+
+
+@cli.group("confirmacao")
+def confirmacao_grupo():
+    """Pedidos de ok ao mantenedor, entregues pelo despachante no Telegram com botão de link."""
+
+
+@confirmacao_grupo.command("pedir")
+@click.argument("descricao")
+@click.option("--demanda", default="", help="Demanda a que o pedido se refere")
+@click.option("--esperar", default=0, type=click.IntRange(0, 172800), help="Segundos esperando a resposta (0: não espera)")
+def confirmacao_pedir(descricao, demanda, esperar):
+    """Grava o pedido e a intenção do aviso. Com --esperar: sai 0 aprovada, 1 recusada, 2 sem resposta."""
+    import time
+    from datetime import datetime, timezone
+    from core.confirmacoes import Confirmacoes
+    from core.nucleo import banco, outbox
+    agora = datetime.now(timezone.utc)
+    cf = Confirmacoes(settings.demands_db)
+    c = banco.conectar(settings.demands_db)
+    try:
+        with c:
+            c.execute("BEGIN IMMEDIATE")
+            aid = Confirmacoes.pedir_acao(c, descricao, agora, demanda=demanda, efeito="cli")
+            outbox.enfileirar(c, outbox.AVISO, f"aprovacao:{aid}", "no_maximo_uma",
+                              {"aprovacao_id": aid, "modelo": "acao", "demanda": demanda or f"PED-{aid}",
+                               "titulo": descricao[:200], "trilha": ""}, agora)
+    finally:
+        c.close()
+    click.echo(f"pedido {aid} gravado; o despachante manda o aviso")
+    fim = time.monotonic() + esperar
+    while esperar:
+        resposta, _ = cf.situacao(aid)
+        if resposta:
+            click.echo(f"pedido {aid}: {resposta}")
+            raise SystemExit(0 if resposta == "aprovada" else 1)
+        if time.monotonic() >= fim:
+            click.echo(f"pedido {aid}: sem resposta em {esperar}s")
+            raise SystemExit(2)
+        time.sleep(min(5, max(0.1, fim - time.monotonic())))
+
+
+@cli.group("agente")
+def agente_grupo():
+    """Agente pessoal ReAct: pede, roda e retoma execuções (Fase 5)."""
+
+
+@agente_grupo.command("pedir")
+@click.argument("objetivo")
+@click.option("--demanda", default="", help="Demanda a que a execução se refere")
+def agente_pedir(objetivo, demanda):
+    """Põe um objetivo na fila do agente; `agente rodar` o executa."""
+    from datetime import datetime, timezone
+    from core.agente import servico
+    eid = servico.pedir(settings.demands_db, objetivo, datetime.now(timezone.utc), demanda=demanda)
+    click.echo(f"execução {eid} na fila")
+
+
+@agente_grupo.command("rodar")
+@click.option("--uma-vez", is_flag=True, help="Roda o que estiver na fila e sai")
+@click.option("--intervalo", default=20, show_default=True, type=click.IntRange(1, 3600))
+def agente_rodar(uma_vez, intervalo):
+    """Toma execuções do agente (novas ou aprovadas) e roda até concluir ou parar para o ok do mantenedor."""
+    import socket
+    import time
+    from datetime import datetime, timezone
+    from core import pulsos
+    from core.agente import servico
+    from core.agente.react import Agente
+    from core.geracao.ligacao import _busca
+    from core.local_tasks.answer import default_budget_tracker
+    from core.local_tasks.profile import load_profile
+    from core.local_tasks.providers import build_client
+    perfil = load_profile()
+    cliente, tracker = build_client(perfil), default_budget_tracker(perfil)
+    modelo = perfil.providers[0].model if perfil.providers else perfil.local_model
+    try:
+        esquema = servico.esquema_do_perfil(perfil)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from None
+    ferramentas = servico.ferramentas_padrao(_busca)
+    dono = f"{socket.gethostname()}:{os.getpid()}"
+    while True:
+        try:
+            while (ex := servico.rodar_uma(settings.demands_db, dono, lambda obj: Agente(
+                    obj, ferramentas, cliente, modelo, preco=lambda f: servico.preco_da_chamada(cliente, f),
+                    esquema=esquema),
+                    tracker)) is not None:
+                click.echo(f"agente: execução {ex.id} {ex.estado.value}{' (' + ex.motivo + ')' if ex.motivo else ''}")
+                pulsos.bater(settings.demands_db, "agente", datetime.now(timezone.utc))  # fila longa: vivo entre execuções
+        except Exception as exc:  # uma execução ruim não derruba o executor
+            if pulsos.bloqueio(exc):
+                pulsos.registrar_trava(settings.demands_db, "agente", datetime.now(timezone.utc), lenta=False)
+            click.echo(f"agente: ciclo falhou ({type(exc).__name__}: {exc})", err=True)
+        pulsos.bater(settings.demands_db, "agente", datetime.now(timezone.utc))
+        if uma_vez:
+            return
+        time.sleep(intervalo)
+
+
+@cli.command("ponte")
+@click.option("--relay", default="/run/huggsos-openbot/relay.sock", show_default=True, help="Socket do relay do OpenBot")
+@click.option("--uma-vez", is_flag=True, help="Uma volta só, sem esperar mensagem nova")
+def ponte_cmd(relay, uma_vez):
+    """O que o mantenedor escreve ao bot vai ao agente do OpenBot, e a resposta volta pelo Telegram, sem pedir ok."""
+    import time
+    from datetime import datetime, timezone
+    from core import coletores, ponte, pulsos
+    from core.avisos import AvisoFalhou
+    ponte.iniciar(settings.demands_db, datetime.now(timezone.utc))
+    cliente_relay = ponte.RelaySocket(relay)
+    while True:
+        try:
+            try:
+                espera = 0 if uma_vez else ponte.espera_do_telegram(settings.demands_db)
+                coletores.coletar_telegram(settings.demands_db, datetime.now(timezone.utc), espera=espera)
+            except AvisoFalhou as exc:
+                click.echo(f"ponte: Telegram ({exc})", err=True)
+                if not uma_vez:
+                    time.sleep(10)
+            for id_externo, estado in ponte.processar(settings.demands_db, cliente_relay,
+                                                      datetime.now(timezone.utc)).items():
+                click.echo(f"ponte: {id_externo} {estado}")
+        except sqlite3.OperationalError as exc:
+            if not pulsos.bloqueio(exc):
+                raise
+            # banco travado é passageiro: conta e tenta na próxima volta, em vez de derrubar a ponte
+            pulsos.registrar_trava(settings.demands_db, "ponte", datetime.now(timezone.utc), lenta=False)
+            click.echo(f"ponte: banco travado ({exc})", err=True)
+        pulsos.bater(settings.demands_db, "ponte", datetime.now(timezone.utc))
+        if uma_vez:
+            return
+
+
+@cli.group("politica")
+def politica_grupo():
+    """Política de autonomia (ADR-008): aprova sozinha a triagem de baixo risco; o resto vai ao mantenedor."""
+
+
+@politica_grupo.command("avaliar")
+@click.option("--demanda", default=None, help="Só esta demanda (DEM-NNN)")
+@click.option("--aplicar", is_flag=True, help="Grava a decisão e move para spike a demanda aprovada")
+def politica_avaliar(demanda, aplicar):
+    """Decisão da política para cada demanda em intake com triagem."""
+    from datetime import datetime, timezone
+    from core import pausa, politica
+    from core.agente import servico
+    from core.demand_lifecycle import Phase
+    from core.local_tasks.answer import default_budget_tracker
+    from core.local_tasks.profile import load_profile
+    svc, _ = _servico_demandas()
+    perfil = load_profile()
+    tracker = default_budget_tracker(perfil) if perfil.budget is not None else None
+    # sem orçamento no perfil, o disponível é 0 e nada passa sozinho
+    estimativa = perfil.budget.por_demanda_usd if perfil.budget is not None else 0.0
+    if demanda:
+        alvo = _demanda_ou_sai(svc, _id_demanda(demanda))
+        demandas = [alvo] if alvo.phase == Phase.INTAKE else []
+    else:
+        demandas = svc.list_demands(Phase.INTAKE, limit=1000)
+    for d in demandas:
+        if not (d.artefacts or {}).get("triagem"):
+            continue
+        agora = datetime.now(timezone.utc)
+        disp = servico.disponivel(settings.demands_db, tracker, agora, demanda=d.id) if tracker else 0.0
+        if aplicar:
+            decisao = politica.aplicar(svc, settings.demands_db, d.id, agora, disponivel_usd=disp,
+                                       estimativa_usd=estimativa)
+        else:
+            decisao = politica.avaliar(d, em_andamento=politica.em_andamento(svc), disponivel_usd=disp,
+                                       estimativa_usd=estimativa, pausado=pausa.pausado(settings.demands_db))
+        click.echo(f"{d.id}: {'aprova' if decisao.aprova else 'vai ao mantenedor'}")
+        for motivo in decisao.motivos:
+            click.echo(f"  - {motivo}")
+
+
+@cli.command("vigia")
+@click.option("--estado", "so_estado", is_flag=True, help="Mostra os pulsos e as travas de hoje, sem enviar nada")
+def vigia_cmd(so_estado):
+    """Avisa pelo Telegram o serviço que parou de bater o pulso, e quando ele volta (timer de 5 min)."""
+    from datetime import datetime, timezone
+    from core import avisos, pulsos
+    from core.nucleo import banco
+    agora = datetime.now(timezone.utc)
+    banco.preparar(settings.demands_db)
+    if so_estado:
+        ultimos, atrasados = pulsos.ultimos(settings.demands_db), pulsos.atrasados(settings.demands_db, agora)
+        for servico in pulsos.ESPERADOS:
+            if servico not in ultimos:
+                click.echo(f"{servico}: sem pulso")
+            else:
+                click.echo(f"{servico}: último pulso {pulsos.hora(ultimos[servico])}, "
+                           f"{'atrasado' if servico in atrasados else 'em dia'}")
+        b, l = pulsos.resumo_travas(settings.demands_db, agora)
+        click.echo(f"Travas do banco hoje: {b} bloqueios, {l} esperas lentas.")
+        return
+    pulsos.bater(settings.demands_db, "vigia", agora)  # fica fora de ESPERADOS: o vigia não se vigia
+    # direto pelo Telegram, sem outbox nem pausa: o vigia precisa avisar justamente quando o despachante caiu
+    try:
+        for texto in pulsos.vigiar(settings.demands_db, agora, avisos.enviar):
+            click.echo(f"vigia: {texto}")
+    except (avisos.AvisoFalhou, avisos.AvisoIncerto) as exc:
+        click.echo(f"vigia: o aviso não saiu ({exc}); a próxima volta tenta de novo", err=True)
+        raise SystemExit(1)
+
+
+@cli.group("descoberta")
+def descoberta_grupo():
+    """Descoberta (camada 2): sinais medidos viram demandas em intake, sem triagem; nada anda sozinho."""
+
+
+@descoberta_grupo.command("rodar")
+def descoberta_rodar():
+    """Abre as demandas dos sinais novos (timer de hora em hora) e imprime os ids."""
+    from datetime import datetime, timezone
+    from core import descoberta, pulsos
+    svc, _ = _servico_demandas()
+    for dem in descoberta.rodar(svc, settings.demands_db, datetime.now(timezone.utc)):
+        click.echo(dem)
+    pulsos.bater(settings.demands_db, "descoberta", datetime.now(timezone.utc))
+
+
+@descoberta_grupo.command("sinais")
+def descoberta_sinais():
+    """Lista os sinais de cada fonte com a chave (origem/assunto), sem gravar nada."""
+    from datetime import datetime, timezone
+    from core import descoberta
+    from core.nucleo import banco
+    banco.preparar(settings.demands_db)
+    for s in descoberta.sinais(settings.demands_db, datetime.now(timezone.utc)):
+        click.echo(f"{s.origem}/{s.assunto}: {s.titulo}")
+
+
+@cli.group("orquestrador")
+def orquestrador_grupo():
+    """Orquestrador (camada 4): leva a demanda aprovada pelo dono no OpenBot, e o portão em código decide."""
+
+
+@orquestrador_grupo.command("volta")
+@click.option("--relay", default="/run/huggsos-openbot/relay.sock", show_default=True, help="Socket do relay do OpenBot")
+def orquestrador_volta(relay):
+    """Uma volta (timer de 10 min): política, envio da fase ao dono, consulta e portão; imprime o que mudou."""
+    from datetime import datetime, timezone
+    from core import orquestrador, ponte, pulsos
+    from core.agente import servico
+    from core.local_tasks.answer import default_budget_tracker
+    from core.local_tasks.profile import load_profile
+    svc, _ = _servico_demandas()
+    perfil = load_profile()
+    tracker = default_budget_tracker(perfil) if perfil.budget is not None else None
+    estimativa = perfil.budget.por_demanda_usd if perfil.budget is not None else 0.0
+    agora = datetime.now(timezone.utc)
+    # sem orçamento no perfil, o disponível é 0: nada é mandado ao dono
+    disp = servico.disponivel(settings.demands_db, tracker, agora) if tracker else 0.0
+    donos = [n.strip() for n in os.environ.get("HUGGSOS_DONOS", "").split(",") if n.strip()]
+    for dem, estado in orquestrador.volta(svc, settings.demands_db, ponte.RelaySocket(relay), agora, donos=donos,
+                                          disponivel_usd=disp, estimativa_usd=estimativa).items():
+        click.echo(f"{dem}: {estado}")
+    pulsos.bater(settings.demands_db, "orquestrador", datetime.now(timezone.utc))
+
+
+@cli.group("digest")
+def digest_grupo():
+    """Digest diário às 8h: o que andou, o que espera você, o lote e as medidas."""
+
+
+@digest_grupo.command("enviar")
+def digest_enviar():
+    """Enfileira o digest de hoje; rodar de novo no mesmo dia não manda outro."""
+    from datetime import datetime, timezone
+    from core import digest
+    svc, _ = _servico_demandas()
+    ok = digest.enfileirar_digest(settings.demands_db, svc, datetime.now(timezone.utc))
+    click.echo("digest enfileirado" if ok else "digest de hoje já tinha saído")
+
+
+@cli.group("lote")
+def lote_grupo():
+    """Lote de merge (Fase 7): aplica o item que o mantenedor aprovou no pedido do digest."""
+
+
+_LOTE_AVISADO: set = set()  # o despachante chama a cada ciclo: o mesmo aviso de configuração sai uma vez por processo
+
+
+def _aplicar_lote(relatar) -> dict:
+    """Merge, suíte, push e deploy das confirmações aprovadas; desligado ou sem configuração, só registra."""
+    from datetime import datetime, timezone
+    from core import merge_lote, orquestrador
+    if not merge_lote.ligado():
+        relatar("merge do lote desligado (HUGGSOS_MERGE_LOTE): nada aplicado")
+        return {}
+    cfg = orquestrador.config_executor()
+    try:
+        deploy = json.loads(os.environ.get("HUGGSOS_DEPLOY", "").strip() or "null")
+    except ValueError:
+        deploy = False
+    deploy_ok = deploy is None or (isinstance(deploy, list) and deploy and all(isinstance(x, str) for x in deploy))
+    if cfg is None or not deploy_ok:
+        aviso = "lote sem configuração: HUGGSOS_REPO, HUGGSOS_TESTES e HUGGSOS_DEPLOY (opcional) em lista JSON"
+        if aviso not in _LOTE_AVISADO:
+            _LOTE_AVISADO.add(aviso)
+            relatar(aviso)
+        return {}
+    return merge_lote.aplicar_aprovadas(settings.demands_db, datetime.now(timezone.utc), repo=cfg["repo"],
+                                        principal=cfg["base"], deploy=deploy, comando_testes=cfg["comando_testes"],
+                                        relatar=relatar)
+
+
+@lote_grupo.command("aplicar")
+def lote_aplicar():
+    """Aplica as confirmações de lote aprovadas (o despachante chama ao ver uma); imprime o estado de cada item."""
+    from core.nucleo import banco
+    banco.preparar(settings.demands_db)
+    for dem, estado in _aplicar_lote(click.echo).items():
+        click.echo(f"{dem}: {estado}")
+
+
+@cli.group("coletor")
+def coletor_grupo():
+    """Coletores (Telegram e commits) e sugestões por recorrência (Fase 7)."""
+
+
+@coletor_grupo.command("rodar")
+@click.option("--sem-telegram", is_flag=True, help="A ponte já lê o Telegram: só um consumidor de getUpdates por bot")
+def coletor_rodar(sem_telegram):
+    """Coleta as mensagens do mantenedor ao bot e os commits de HUGGSOS_REPOS, e propõe os assuntos recorrentes."""
+    from datetime import datetime, timezone
+    from core import coletores, pulsos, recorrencia
+    from core.avisos import AvisoFalhou
+    agora = datetime.now(timezone.utc)
+    falhou = False
+    try:
+        if not sem_telegram:
+            click.echo(f"telegram: {coletores.coletar_telegram(settings.demands_db, agora)} mensagens novas")
+    except AvisoFalhou as exc:
+        click.echo(f"telegram: não coletou ({exc})", err=True)
+        falhou = True
+    click.echo(f"commits: {coletores.coletar_commits(settings.demands_db, coletores.repos_configurados(), agora)} novos")
+    criadas = recorrencia.detectar(settings.demands_db, settings.vault_dir, agora)
+    click.echo(f"sugestões novas: {len(criadas)}")
+    pulsos.bater(settings.demands_db, "coletor", datetime.now(timezone.utc))
+    if falhou:
+        raise SystemExit(1)
+
+
+@coletor_grupo.command("utilidade")
+@click.option("--dias", default=30, show_default=True, type=click.IntRange(1, 365))
+@click.option("--minimo", default=0.5, show_default=True, type=float, help="Sai 1 abaixo disto")
+def coletor_utilidade(dias, minimo):
+    """Sugestões aprovadas sobre respondidas; o portão da Fase 7 é 50%."""
+    from datetime import datetime, timezone
+    from core import recorrencia
+    aprovadas, respondidas, pendentes = recorrencia.utilidade(settings.vault_dir, datetime.now(timezone.utc), dias)
+    if not respondidas:
+        click.echo(f"nenhuma sugestão respondida nos últimos {dias} dias ({pendentes} pendentes)")
+        raise SystemExit(2)
+    click.echo(f"{aprovadas} de {respondidas} sugestões úteis ({aprovadas / respondidas:.0%}), {pendentes} pendentes;"
+               f" mínimo {minimo:.0%}")
+    if aprovadas / respondidas < minimo:
+        raise SystemExit(1)
+
+
+@cli.group("briefing")
+def briefing_grupo():
+    """Briefing diário (até 5 itens) e relatório semanal pelo Telegram (Fase 6)."""
+
+
+@briefing_grupo.command("enviar")
+def briefing_enviar():
+    """Enfileira o briefing de hoje; rodar de novo no mesmo dia não manda outro."""
+    from datetime import datetime, timezone
+    from core import briefing
+    svc, _ = _servico_demandas()
+    aid = briefing.enfileirar_briefing(settings.demands_db, svc, datetime.now(timezone.utc))
+    click.echo("briefing de hoje já tinha saído" if aid is None else f"briefing enfileirado (avaliação {aid})")
+
+
+@briefing_grupo.command("ver")
+def briefing_ver():
+    """Mostra o briefing que sairia agora, sem enviar."""
+    from datetime import datetime, timezone
+    from core import briefing
+    svc, _ = _servico_demandas()
+    agora = datetime.now(timezone.utc)
+    click.echo(briefing.texto_do_briefing(briefing.itens(settings.demands_db, svc, agora)[:briefing.MAX_ITENS], agora))
+
+
+@briefing_grupo.command("semanal")
+def briefing_semanal():
+    """Enfileira o relatório da semana; uma vez por semana."""
+    from datetime import datetime, timezone
+    from core import briefing
+    ok = briefing.enfileirar_relatorio(settings.demands_db, datetime.now(timezone.utc))
+    click.echo("relatório enfileirado" if ok else "o relatório desta semana já tinha saído")
+
+
+@briefing_grupo.command("concordancia")
+@click.option("--dias", default=30, show_default=True, type=click.IntRange(1, 365))
+@click.option("--minimo", default=0.8, show_default=True, type=float, help="Sai 1 abaixo disto")
+@click.option("--cobertura", default=0.8, show_default=True, type=float,
+              help="Fração mínima dos itens enviados que foi avaliada; abaixo, sai 1")
+def briefing_concordancia(dias, minimo, cobertura):
+    """Itens do briefing avaliados como úteis; o portão da Fase 6 é 80% em um mês."""
+    from datetime import datetime, timezone
+    from core import briefing
+    uteis, total, enviados = briefing.concordancia(settings.demands_db, datetime.now(timezone.utc), dias)
+    if not total:
+        click.echo(f"nenhum item avaliado nos últimos {dias} dias")
+        raise SystemExit(2)
+    click.echo(f"{uteis} de {total} itens úteis ({uteis / total:.0%}) nos últimos {dias} dias; mínimo {minimo:.0%}")
+    click.echo(f"avaliados {total} de {enviados} itens enviados ({total / enviados:.0%}); mínimo {cobertura:.0%}")
+    if uteis / total < minimo or total / enviados < cobertura:
+        raise SystemExit(1)
+
+
+@confirmacao_grupo.command("ver")
+@click.argument("id", type=int)
+def confirmacao_ver(id):
+    """Mostra a resposta de um pedido (ou 'aberto')."""
+    from core.confirmacoes import Confirmacoes
+    try:
+        resposta, expira = Confirmacoes(settings.demands_db).situacao(id)
+    except KeyError:
+        click.echo(f"pedido {id} não existe")
+        raise SystemExit(1)
+    click.echo(f"pedido {id}: {resposta or 'aberto'} (vence {expira})")
 
 
 @cli.group("ficha")

@@ -49,6 +49,7 @@ class Ambiente(unittest.TestCase):
         for alvo, nome, valor in (
             (settings, "base_dir", self.base),
             (settings, "fichas_dir", self.fichas),
+            (settings, "demands_db", self.base / ".runtime" / "demands.db"),
             (ligacao, "caminho_produtos", lambda perfil=None: self.produtos),
             (ligacao, "_cliente_ia", self.ia),
             (ligacao, "_busca", lambda pergunta: []),
@@ -117,6 +118,18 @@ class TestBasico(Ambiente):
         self.assertIn("Nenhuma demanda.", self.rodar("demanda", "listar", "--fase", "dev").texto)
         self.assertTrue((self.base / ".runtime" / "demands.db").is_file())
 
+    def test_nova_com_projeto_liga_a_demanda_a_ficha(self):
+        from core.demand_lifecycle import DemandLifecycleService
+        r = self.rodar("demanda", "nova", "Coletor", "--projeto", "portal")
+        self.assertEqual(r.exit_code, 0, r.output)
+        did = re.search(r"DEM-\d+", r.output).group(0)
+        d = DemandLifecycleService(settings.demands_db).get_demand(did)
+        self.assertEqual(d.classification["projeto"], "portal")
+        for slug in ("nao-existe", "../portal", "_modelos"):
+            r = self.rodar("demanda", "nova", "Outra", "--projeto", slug)
+            self.assertEqual(r.exit_code, 1, slug)
+            self.assertIn("ficha", r.texto)
+
     def test_id_em_minusculas_e_com_espacos_e_aceito(self):
         did = self.nova()
         for forma in (did.lower(), f"  {did.lower()} "):
@@ -178,6 +191,31 @@ class TestTriagem(Ambiente):
         self.assertIn("Trilha: completa", r.texto)
         self.assertIn("Produto: portal", r.texto)
         self.assertIn("Nada falta para sair de intake.", r.texto)
+
+    def test_triar_registra_eventos_sem_conteudo(self):
+        from core.eventos import Eventos
+        did = self.nova()
+        self.assertEqual(self.rodar("demanda", "triar", did, "--arquivo", self.triagem_em_arquivo()).exit_code, 0)
+        self.assertEqual(self.rodar("demanda", "triar", did, "--aprovar-por", "gestor-demandas",
+                                    "--trilha", "completa").exit_code, 0)
+        eventos = Eventos(settings.demands_db).pendentes("teste")
+        self.assertEqual([(e.demanda, e.tipo, e.dados) for e in eventos], [
+            (did, "artefato.entregue", {"artefato": "triagem"}),
+            (did, "confirmacao.respondida", {"tipo_confirmacao": "triagem", "resposta": "aprovada"})])
+
+    def test_despachante_uma_vez_avisa_a_triagem_pendente(self):
+        import os
+        did = self.nova()
+        self.assertEqual(self.rodar("demanda", "triar", did, "--arquivo", self.triagem_em_arquivo()).exit_code, 0)
+        with mock.patch.dict(os.environ, {"HUGGSOS_LINK_BASE": ""}):
+            self.assertEqual(self.rodar("despachante", "--uma-vez").exit_code, 1)
+        enviadas = []
+        with mock.patch.dict(os.environ, {"HUGGSOS_LINK_BASE": "https://os.exemplo"}),                 mock.patch("core.avisos.enviar", lambda texto, botao=None: enviadas.append(texto)):
+            r = self.rodar("despachante", "--uma-vez")
+        self.assertEqual(r.exit_code, 0, r.output)
+        self.assertEqual(len(enviadas), 1)
+        self.assertIn(f"{did} · ", enviadas[0])
+        self.assertIn("https://os.exemplo/confirmar/", enviadas[0])
 
     def test_triar_por_arquivo_ja_aprovado(self):
         did = self.nova()
@@ -442,3 +480,22 @@ class TestArtefato(Ambiente):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestConfirmacaoCli(Ambiente):
+    def test_pedir_grava_aviso_e_esperar_ve_a_resposta(self):
+        from core.confirmacoes import Confirmacoes
+        from core.nucleo.outbox import Outbox
+        r = self.rodar("confirmacao", "pedir", "Publicar a fase 4 no VPS?")
+        self.assertEqual(r.exit_code, 0, r.output)
+        (it,) = Outbox(settings.demands_db).listar()
+        self.assertEqual((it.efeito, it.dados["modelo"]), ("aviso.telegram", "acao"))
+        aid = it.dados["aprovacao_id"]
+        self.assertIn("aberto", self.rodar("confirmacao", "ver", str(aid)).output)
+        self.assertEqual(self.rodar("confirmacao", "pedir", "Outra coisa", "--esperar", "1").exit_code, 2)
+        cf = Confirmacoes(settings.demands_db)
+        from datetime import datetime, timezone
+        codigo = cf.armar(aid, datetime.now(timezone.utc))
+        cf.responder(codigo, "aprovada", "", datetime.now(timezone.utc))
+        self.assertIn("aprovada", self.rodar("confirmacao", "ver", str(aid)).output)
+        self.assertEqual(self.rodar("confirmacao", "ver", "999").exit_code, 1)

@@ -61,3 +61,69 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  painel:
+    name: Painel (testes e build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: painel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: painel/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testes
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # A VPS não tem Node: ela baixa o front já compilado pela árvore de painel/ do commit que publica.
+      - name: Empacotar
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          tar -czf ../painel-dist.tgz -C dist .
+          (cd .. && sha256sum painel-dist.tgz > painel-dist.tgz.sha256)
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: painel-dist
+          path: |
+            painel-dist.tgz
+            painel-dist.tgz.sha256
+
+  painel-publicar:
+    name: Painel (publicar o front da main)
+    needs: painel
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: painel-dist
+
+      # Uma release por árvore de painel/: commit que não mexe no front reaproveita a existente.
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="painel-$(git rev-parse HEAD:painel)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag já existe"
+          else
+            gh release create "$tag" painel-dist.tgz painel-dist.tgz.sha256 --target "$GITHUB_SHA" \
+              --prerelease --title "$tag" --notes "Front do painel compilado pelo CI a partir de $GITHUB_SHA."
+          fi

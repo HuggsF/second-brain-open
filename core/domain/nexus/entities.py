@@ -106,6 +106,10 @@ TOOL_REGISTRY: Dict[str, List[str]] = {
         "search_knowledge_base",
         "read_vault_file",
         "get_adr",
+        "propose_note",
+        "list_proposals",
+        "abrir_demanda",
+        "estado_demanda",
     ],
     "reviewer": [
         "search_knowledge_base",
@@ -140,7 +144,7 @@ HANDOFF_TYPES = frozenset({
 })
 
 
-# ── Auto-approved tools (read-only, no mutation, no external I/O) ──────────────
+# ── Auto-approved tools (read or local write to the inbox, no external I/O) ──────
 # Tools in this set can be executed by the Orchestrator without human approval.
 # CLAUDE.md §2: run_safe_command (SSH to prod) is intentionally excluded.
 # Must be a subset of ALLOWED_TOOLS.
@@ -152,6 +156,10 @@ AUTO_TOOLS: FrozenSet[str] = frozenset({
     "get_rule_evidence",
     "get_system_architecture",
     "read_vault_file",
+    "propose_note",
+    "list_proposals",
+    "abrir_demanda",
+    "estado_demanda",
 })
 
 # ── Mission domain constants ───────────────────────────────────────────────────

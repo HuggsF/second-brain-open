@@ -20,7 +20,7 @@ Usage::
 
     from core.demand_lifecycle import DemandLifecycleService, Phase
 
-    svc = DemandLifecycleService()          # opens / creates .runtime/demands.db
+    svc = DemandLifecycleService()          # opens / creates settings.demands_db
     dem = svc.create_demand("Fix login", "Login button 404s", source="slack", priority="high")
     evt = svc.transition(dem.id, Phase.SPIKE, actor="classifier-agent", reason="auto-classified")
 """
@@ -38,6 +38,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from core.docs_registry import DocsRegistryError, docs_root, page_status, pagina_path, regras_aprovadas
+from core.eventos import registrar_em
+from core.nucleo import banco
 from core.triagem import (AGUARDANDO, PROXIMA_FASE, Trilha, artefatos_exigidos, erros_rastreio,
                           erros_triagem)
 
@@ -379,21 +381,21 @@ class DemandLifecycleService:
 
     Args:
         db_path: Path to the SQLite database file.
-                 Defaults to ``.runtime/demands.db`` relative to the
-                 project root (two levels up from this file's ``core/`` dir).
+                 Defaults to ``settings.demands_db`` (``BRAIN_DEMANDS_DB``).
     """
 
     # -- construction / schema ------------------------------------------------
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
         if db_path is None:
-            project_root = Path(__file__).resolve().parent.parent
-            db_path = project_root / ".runtime" / "demands.db"
+            from config import settings
+            db_path = settings.demands_db
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._gancho_fase: Optional[Callable[[str, str], None]] = None
         self._produtos: Optional[frozenset] = None
+        banco.preparar(self._db_path)  # eventos ficam no mesmo arquivo
         self._ensure_schema()
 
     @property
@@ -412,6 +414,11 @@ class DemandLifecycleService:
         the hook never undoes nor breaks the phase change. ``None`` removes it.
         """
         self._gancho_fase = cb
+
+    @staticmethod
+    def _fase_mudou(conn: sqlite3.Connection, demand_id: str, actor: str, de: Phase, para: Phase) -> None:
+        """`fase.mudou` na transação da mudança: sem a mudança, sem o evento."""
+        registrar_em(conn, demand_id, "fase.mudou", actor, {"fase_de": de.value, "fase_para": para.value})
 
     def set_produtos(self, slugs) -> None:
         """Catalog of products the triage may name; ``None`` turns the check off."""
@@ -810,6 +817,7 @@ class DemandLifecycleService:
                         (demand_id,),
                     )
 
+                self._fase_mudou(conn, demand_id, actor, current_phase, target_phase)
                 conn.commit()
 
                 demand = self._row_to_demand(
@@ -918,6 +926,7 @@ class DemandLifecycleService:
                     (now, json.dumps(history),
                      json.dumps(blocked_metadata), demand_id),
                 )
+                self._fase_mudou(conn, demand_id, actor, current_phase, Phase.BLOCKED)
                 conn.commit()
 
                 demand = self._row_to_demand(
@@ -1003,6 +1012,7 @@ class DemandLifecycleService:
                     """,
                     (origin_phase.value, now, json.dumps(history), demand_id),
                 )
+                self._fase_mudou(conn, demand_id, actor, Phase.BLOCKED, origin_phase)
                 conn.commit()
 
                 demand = self._row_to_demand(
@@ -1093,6 +1103,7 @@ class DemandLifecycleService:
                     (now, json.dumps(history),
                      json.dumps(cancel_metadata), demand_id),
                 )
+                self._fase_mudou(conn, demand_id, actor, current_phase, Phase.CANCELLED)
                 conn.commit()
 
                 demand = self._row_to_demand(

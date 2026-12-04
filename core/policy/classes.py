@@ -8,6 +8,8 @@ class ToolClass(str, Enum):
     WRITE_LOCAL = "WRITE_LOCAL"
     PROD_READ = "PROD_READ"
     PROD_MUTATING = "PROD_MUTATING"
+    PAID = "PAID"  # chamada paga: automática só até o limite; acima, o mantenedor decide
+    EXTERNAL_SEND = "EXTERNAL_SEND"  # mensagem que sai para fora: sempre pede o ok
 
 
 TOOL_CLASSES: Dict[str, ToolClass] = {
@@ -18,6 +20,10 @@ TOOL_CLASSES: Dict[str, ToolClass] = {
     "get_rule_evidence": ToolClass.READ,
     "get_system_architecture": ToolClass.READ,
     "read_vault_file": ToolClass.READ,
+    "list_proposals": ToolClass.READ,
+    "estado_demanda": ToolClass.READ,
+    "propose_note": ToolClass.WRITE_LOCAL,
+    "abrir_demanda": ToolClass.WRITE_LOCAL,  # só o banco local de demandas, em intake
     "record_test_execution": ToolClass.WRITE_LOCAL,
     "run_safe_command": ToolClass.PROD_READ,
 }

@@ -398,15 +398,21 @@ class IndiceTexto:
         bounded_context: str | None = None,
         space_id: str | None = None,
         per_doc: int | None = None,
+        prefixos: tuple[str, ...] | None = None,
     ) -> list[dict]:
+        """`prefixos`: só trechos cujo `file_path` começa por um deles, filtrado na consulta (antes do corte)."""
         expressao = expressao_match(pergunta)
-        if expressao is None:
+        if expressao is None or prefixos is not None and not prefixos:
             return []
         filtros, parametros = [], [*PESOS, expressao]
         for coluna, valor in (("space_id", space_id), ("category", category), ("bounded_context", bounded_context)):
             if valor is not None:
                 filtros.append(f"and t.{coluna} = ?")
                 parametros.append(valor)
+        if prefixos:
+            filtros.append("and (" + " or ".join("substr(t.file_path, 1, ?) = ?" for _ in prefixos) + ")")
+            for prefixo in prefixos:
+                parametros += [len(prefixo), prefixo]
         parametros.append(CANDIDATOS)
         colunas = ", ".join(f"t.{c}" for c in (*_CAMPOS_PAYLOAD, *_OPCIONAIS))
         sql = (
