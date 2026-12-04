@@ -110,3 +110,69 @@ def test_modo_local_so_vale_fora_do_socket(tmp_path, monkeypatch):
     assert cliente.get("/api/eu").json()["papel"] == "mantenedor"
     monkeypatch.setenv("PAINEL_UDS", "/tmp/painel.sock")
     assert cliente.get("/api/eu").status_code == 401
+
+
+# -- chaves: falha de busca, kid desconhecido, algoritmo ---------------------------------------------------
+
+def _jwk() -> dict:
+    jwk = json.loads(RSAAlgorithm.to_jwk(_CHAVE.public_key()))
+    jwk["kid"] = KID
+    return jwk
+
+
+def test_kid_desconhecido_busca_no_maximo_uma_vez_por_minuto():
+    t = [0.0]
+    buscas = []
+    chaves = ChavesAccess(buscar=lambda: buscas.append(1) or {"keys": [_jwk()]}, relogio=lambda: t[0])
+    for _ in range(5):
+        with pytest.raises(AcessoNegado) as e:
+            chaves.chave("outro")
+        assert e.value.status == 401
+    assert len(buscas) == 1
+    t[0] = 61
+    with pytest.raises(AcessoNegado):
+        chaves.chave("outro")
+    assert len(buscas) == 2
+
+
+def test_falha_na_busca_vira_503_e_mantem_a_ultima_boa():
+    t = [0.0]
+    estado = {"falha": False}
+
+    def buscar():
+        if estado["falha"]:
+            raise OSError("fora do ar")
+        return {"keys": [_jwk()]}
+
+    chaves = ChavesAccess(buscar=buscar, ttl=10, relogio=lambda: t[0])
+    chaves.chave(KID)
+    estado["falha"] = True
+    t[0] = 100  # TTL vencido e busca falhando: segue com a última boa
+    assert chaves.chave(KID) is not None
+    with pytest.raises(AcessoNegado) as e:
+        ChavesAccess(buscar=buscar).chave(KID)  # nunca carregou
+    assert e.value.status == 503
+
+
+@pytest.mark.parametrize("resposta", [{}, {"keys": [{"x": 1}]}, "lixo"])
+def test_resposta_de_chaves_invalida_vira_503(resposta):
+    with pytest.raises(AcessoNegado) as e:
+        ChavesAccess(buscar=lambda: resposta).chave(KID)
+    assert e.value.status == 503
+
+
+def test_kid_que_nao_e_texto_recusa_401():
+    chaves = _chaves()
+    for kid in (["a"], None, 7):
+        with pytest.raises(AcessoNegado) as e:
+            chaves.chave(kid)
+        assert e.value.status == 401
+
+
+def test_algoritmo_hs256_e_none_recusados_401():
+    for alg, chave in (("HS256", "segredo-de-teste-com-32-bytes-ou-mais!"), ("none", None)):
+        tok = jwt.encode({"email": EMAIL, "aud": [AUD], "exp": AGORA + timedelta(minutes=5)}, chave, algorithm=alg,
+                         headers={"kid": KID})
+        with pytest.raises(AcessoNegado) as e:
+            _identificar(tok)
+        assert e.value.status == 401

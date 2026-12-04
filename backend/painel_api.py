@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional
 
 import yaml
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -674,7 +675,9 @@ class _Identidade(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if request.url.path == "/api" or request.url.path.startswith("/api/"):
             try:
-                request.state.identidade = self._identificador(request.headers.get(acesso.CABECALHO))
+                # a busca das chaves é bloqueante: fora do laço de eventos
+                request.state.identidade = await run_in_threadpool(
+                    self._identificador, request.headers.get(acesso.CABECALHO))
             except acesso.AcessoNegado as exc:
                 return JSONResponse({"erro": "acesso negado"}, status_code=exc.status)
         return await call_next(request)

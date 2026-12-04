@@ -37,21 +37,37 @@ class ChavesAccess:
     """Chaves públicas do time (`/cdn-cgi/access/certs`), em cache por 1 h."""
 
     def __init__(self, equipe: str = "", buscar: Optional[Callable[[], dict]] = None, ttl: float = 3600,
-                 relogio: Callable[[], float] = time.monotonic):
+                 relogio: Callable[[], float] = time.monotonic, intervalo_busca: float = 60):
         self._buscar = buscar or (lambda: self._baixar(equipe))
-        self._ttl, self._relogio = ttl, relogio
+        self._ttl, self._relogio, self._intervalo = ttl, relogio, intervalo_busca
         self._chaves: Dict[str, object] = {}
         self._carregada = float("-inf")
+        self._tentada = float("-inf")
 
     @staticmethod
     def _baixar(equipe: str) -> dict:
         with urllib.request.urlopen(f"https://{equipe}/cdn-cgi/access/certs", timeout=10) as r:
             return json.load(r)
 
-    def chave(self, kid: str):
-        if self._relogio() - self._carregada > self._ttl or kid not in self._chaves:
+    def _atualizar(self) -> bool:
+        """Uma tentativa por intervalo, com sucesso ou não; em falha, as chaves boas anteriores ficam."""
+        self._tentada = self._relogio()
+        try:
             self._chaves = {j["kid"]: RSAAlgorithm.from_jwk(json.dumps(j)) for j in self._buscar()["keys"]}
-            self._carregada = self._relogio()
+        except Exception:  # rede, JSON, formato: tudo é "chaves indisponíveis"
+            return False
+        self._carregada = self._tentada
+        return True
+
+    def chave(self, kid):
+        if not isinstance(kid, str) or not kid:
+            raise AcessoNegado(401, "token inválido")
+        agora = self._relogio()
+        vencida = agora - self._carregada > self._ttl
+        if (vencida or kid not in self._chaves) and agora - self._tentada >= self._intervalo:
+            falhou = not self._atualizar()
+            if falhou and not self._chaves:
+                raise AcessoNegado(503, "chaves do Access indisponíveis")
         if kid not in self._chaves:
             raise AcessoNegado(401, "chave desconhecida")
         return self._chaves[kid]
