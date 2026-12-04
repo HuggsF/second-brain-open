@@ -64,8 +64,15 @@ _TABELAS = (
     "CREATE TABLE IF NOT EXISTS chamado_eventos (id INTEGER PRIMARY KEY AUTOINCREMENT, chamado TEXT NOT NULL,"
     " tipo TEXT NOT NULL CHECK (tipo IN ('criado','estado','comentario','artefato')),"
     " texto TEXT NOT NULL DEFAULT '', quando TEXT NOT NULL, quem TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS sessoes_claude (id TEXT PRIMARY KEY, projeto TEXT NOT NULL, worktree TEXT NOT NULL,"
+    " branch TEXT NOT NULL, estado TEXT NOT NULL CHECK (estado IN ('parada','ativa','encerrada')),"
+    " mensagens INTEGER NOT NULL DEFAULT 0, criada TEXT NOT NULL, atualizada TEXT NOT NULL, processo INTEGER,"
+    " motivo TEXT NOT NULL DEFAULT '')",
+    "CREATE TABLE IF NOT EXISTS eventos_sessao (id INTEGER PRIMARY KEY AUTOINCREMENT, sessao TEXT NOT NULL,"
+    " tipo TEXT NOT NULL, quando TEXT NOT NULL, dados TEXT NOT NULL)",
 )
 _INDICES = (
+    "CREATE INDEX IF NOT EXISTS eventos_sessao_sessao ON eventos_sessao (sessao, id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS eventos_externo ON eventos (fonte, id_externo) WHERE id_externo IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS transicoes_execucao ON transicoes (execucao_id)",
     "CREATE INDEX IF NOT EXISTS outbox_status ON outbox (status)",

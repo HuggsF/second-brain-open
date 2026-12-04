@@ -3,6 +3,7 @@ import os
 import re
 import json
 import math
+import socket
 import sqlite3
 from pathlib import Path
 
@@ -31,6 +32,7 @@ import httpx
 from core import tracing
 from core import evidence as evidence_core
 from core import ficha as ficha_core
+from core.sessoes_claude import cliente as lancador_cliente
 from core.indice_texto import IndiceTexto
 from core.evidence_store import EvidenceStore, EvidenceStoreError
 
@@ -1637,6 +1639,140 @@ def ficha_validar(slug):
         for problema in r.problemas + [p for s in r.secoes for p in s.problemas]:
             click.echo(f"  - {problema}")
     raise SystemExit(0 if all(r.valida for r in resultados) else 1)
+
+
+_ERROS_SESSAO = {
+    "ocupado": ("a sessão está ocupada com outra mensagem", 2),
+    "inexistente": ("sessão inexistente", 1),
+    "sem_token": ("o lançador está sem token do Claude", 1),
+    "pedido_invalido": ("pedido inválido", 1),
+    "projeto_desconhecido": ("projeto desconhecido", 1),
+    "interno": ("erro interno do lançador", 1),
+}
+
+
+def _caminho_lancador() -> Path:
+    # pasta própria (RuntimeDirectory do lançador): /run/huggsos é do painel e só o cerebro atravessa
+    return Path(os.environ.get("HUGGSOS_LANCADOR_SOCK", "/run/huggsos-lancador/lancador.sock"))
+
+
+def _pedir_sessao(pedido, ao_receber=None, avaliar=True):
+    """Manda o pedido ao lançador e devolve o código de saída; `ao_receber(resposta)` vê cada linha antes do fim.
+
+    Com `avaliar`, o fluxo de uma mensagem decide o código: limite de uso 3 (vence o erro que vem junto), erro da
+    sessão ou `fim` com `is_error` 1. Sem ele (eventos gravados) as linhas só passam."""
+    caminho = _caminho_lancador()
+    volta, fim, erro, limite = None, None, None, False
+    if not hasattr(socket, "AF_UNIX"):  # Windows sem socket Unix
+        click.echo("Erro: lançador não está rodando", err=True)
+        return 1
+    try:
+        for resposta in lancador_cliente.pedir(caminho, pedido):
+            if "erro" in resposta:
+                msg, codigo = _ERROS_SESSAO.get(resposta["erro"], (resposta["erro"], 1))
+                click.echo(f"Erro: {msg}", err=True)
+                return codigo
+            if "fim" in resposta:
+                break
+            tipo, dados = (resposta.get("tipo") if avaliar else None), resposta.get("dados") or {}
+            if tipo == "limite_uso":
+                limite, volta = limite or isinstance(resposta.get("dados"), dict), dados.get("volta") or volta  # dados malformado não conta
+            elif tipo == "erro":
+                erro = erro or dados.get("erro") or "a sessão falhou"
+            elif tipo == "fim":
+                fim = dados
+                if dados.get("is_error"):
+                    erro = erro or dados.get("resultado") or "a sessão terminou com erro"
+            if ao_receber:
+                ao_receber(resposta)
+    except lancador_cliente.RespostaIncompleta:
+        click.echo("Erro: o lançador fechou a conexão sem terminar a resposta", err=True)
+        return 1
+    except OSError:
+        click.echo("Erro: lançador não está rodando", err=True)
+        return 1
+    if limite:
+        click.echo("Limite de uso atingido" + (f"; volta em {volta}" if volta is not None else ""), err=True)
+        return 3
+    if erro is not None:
+        click.echo(f"Erro: {erro}", err=True)
+        return 1
+    if fim is not None:
+        click.echo(f"{fim.get('turnos')} turnos, custo US$ {fim.get('custo_usd')}")
+    return 0
+
+
+@cli.group("sessao")
+def sessao_grupo():
+    """Sessões do Claude Code no lançador (socket Unix; HUGGSOS_LANCADOR_SOCK)."""
+
+
+@sessao_grupo.command("abrir")
+@click.option("--base", default="main", show_default=True)
+def sessao_abrir(base):
+    """Abre uma sessão e imprime o id."""
+    raise SystemExit(_pedir_sessao(
+        {"pedido": "abrir", "projeto": "huggsos", "base": base},
+        lambda r: click.echo(r["sessao"]) if "sessao" in r else None))
+
+
+@sessao_grupo.command("enviar")
+@click.argument("id")
+@click.argument("texto")
+def sessao_enviar(id, texto):
+    """Envia TEXTO à sessão e imprime a resposta à medida que chega."""
+    raise SystemExit(_pedir_sessao(
+        {"pedido": "mensagem", "sessao": id, "texto": texto},
+        lambda r: click.echo((r.get("dados") or {}).get("texto", "")) if r.get("tipo") == "texto" else None))
+
+
+@sessao_grupo.command("interromper")
+@click.argument("id")
+def sessao_interromper(id):
+    """Libera uma sessão presa: para o contêiner dela e a deixa `parada`."""
+    raise SystemExit(_pedir_sessao({"pedido": "interromper", "sessao": id}))
+
+
+@sessao_grupo.command("eventos")
+@click.argument("id")
+@click.option("--desde", default=0, type=int, show_default=True)
+def sessao_eventos(id, desde):
+    """Imprime os eventos da sessão, um JSON por linha."""
+    raise SystemExit(_pedir_sessao(
+        {"pedido": "eventos", "sessao": id, "desde": desde},
+        lambda r: click.echo(json.dumps(r, ensure_ascii=False)), avaliar=False))
+
+
+@sessao_grupo.command("lancador")
+@click.option("--banco", default="/var/lib/huggsos-lancador/sessoes.db", show_default=True, type=click.Path(path_type=Path),
+              help="Banco próprio do lançador; os outros serviços leem pelo pedido `eventos`, não pelo arquivo")
+@click.option("--raiz", default="/var/lib/huggsos-lancador/sessoes", show_default=True, type=click.Path(path_type=Path),
+              help="Raiz das sessões: worktrees/, estado/ e sockets/")
+@click.option("--socket", "caminho_socket", type=click.Path(path_type=Path), default=None,
+              help="Padrão: HUGGSOS_LANCADOR_SOCK ou /run/huggsos-lancador/lancador.sock")
+@click.option("--token", "caminho_token", type=click.Path(path_type=Path), default=None,
+              help="Arquivo do token; padrão: $CREDENTIALS_DIRECTORY/claude-token (LoadCredential do systemd)")
+def sessao_lancador(banco, raiz, caminho_socket, caminho_token):
+    """Roda o lançador (serviço huggsos-lancador): único processo que lê o token e chama o podman."""
+    from core.sessoes_claude import lancador
+    from core.sessoes_claude.servico import SemToken
+    if caminho_token is None:
+        credenciais = os.environ.get("CREDENTIALS_DIRECTORY")
+        if not credenciais:
+            click.echo("Erro: sem token do Claude (nem --token nem CREDENTIALS_DIRECTORY)", err=True)
+            raise SystemExit(1)
+        caminho_token = Path(credenciais) / "claude-token"
+    try:
+        lancador.ler_token(caminho_token)  # só confere na partida; o valor é relido a cada processo
+    except SemToken as exc:
+        click.echo(f"Erro: sem token do Claude em {caminho_token}: {exc}", err=True)
+        raise SystemExit(1)
+    try:
+        servico = lancador.montar_servico(banco, raiz, caminho_token)
+    except RuntimeError as exc:
+        click.echo(f"Erro: {exc}", err=True)
+        raise SystemExit(1)
+    lancador.servir(caminho_socket or _caminho_lancador(), servico)
 
 
 if __name__ == "__main__":
