@@ -246,9 +246,12 @@ def _dev(svc, db_path: Path, agora: datetime, produtor) -> dict[str, str]:
         elif cfg is None:
             mudou[d.id] = "executor sem configuração"
         else:
-            executor_codigo.executar(svc, db_path, d.id, agora, produtor=produtor, **cfg)
+            parecer = executor_codigo.executar(svc, db_path, d.id, agora, produtor=produtor, **cfg)
             fase = svc.get_demand(d.id).phase
-            mudou[d.id] = "devolvida" if fase == Phase.DEV else fase.value
+            if parecer.motivos == [executor_codigo.OCUPADO]:
+                mudou[d.id] = "executor ocupado"
+            else:
+                mudou[d.id] = "devolvida" if fase == Phase.DEV else fase.value
     return mudou
 
 

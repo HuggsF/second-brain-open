@@ -18,6 +18,7 @@ from core import evidencias
 from core.confirmacoes import Confirmacoes
 from core.executor_codigo import TIMEOUT_GIT, TIMEOUT_TESTES, rodar
 from core.nucleo import banco, outbox
+from core.sync_lock import SyncBusy, sync_lock
 
 EFEITO, EFEITO_TUDO = "lote", "lote_tudo"
 MAX_RESULTADO = 2000
@@ -166,6 +167,21 @@ def aplicar_aprovadas(db_path: Path, agora: datetime, *, repo: Path, principal: 
     if not ligado():
         relatar("merge do lote desligado (HUGGSOS_MERGE_LOTE): nada aplicado")
         return {}
+    try:
+        with sync_lock(trava(db_path)):
+            return _aplicar_aprovadas(db_path, agora, repo=repo, principal=principal, deploy=deploy,
+                                      comando_testes=comando_testes)
+    except SyncBusy:
+        relatar("outro processo aplica o lote agora: nada feito nesta vez")
+        return {}
+
+
+def trava(db_path: Path) -> Path:
+    return Path(db_path).parent / "travas" / "lote.lock"
+
+
+def _aplicar_aprovadas(db_path: Path, agora: datetime, *, repo: Path, principal: str, deploy: list[str] | None,
+                       comando_testes: list[str]) -> dict[str, str]:
     kw = {"repo": repo, "principal": principal, "deploy": deploy, "comando_testes": comando_testes}
     feitos: dict[str, str] = {}
     pendentes = set(dict(prontos(db_path)))

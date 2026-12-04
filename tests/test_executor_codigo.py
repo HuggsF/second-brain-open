@@ -216,3 +216,18 @@ def test_nova_tentativa_com_a_base_avancada_compara_com_o_merge_base(svc, repo):
     assert parecer.passa, parecer.motivos
     ev = evidencias.da_demanda(svc.db_path, id)[-1]
     assert sorted(a for a, _, _ in ev["dados"]["arquivos"]) == ["app/calc.py", TESTE]
+
+
+def test_outra_execucao_com_a_trava_sai_sem_fazer_nada(svc, repo, monkeypatch):
+    from core.sync_lock import sync_lock
+    id = _demanda(svc)
+    produtor = BOM()
+    with sync_lock(executor_codigo.trava(svc.db_path, id)):
+        parecer = _executar(svc, id, repo, produtor)
+        assert parecer.motivos == [executor_codigo.OCUPADO]
+        monkeypatch.setenv("HUGGSOS_EXECUTOR_CODIGO", "1")
+        monkeypatch.setenv("HUGGSOS_REPO", str(repo))
+        monkeypatch.setenv("HUGGSOS_TESTES", json.dumps(SUITE))
+        assert _volta(svc, produtor) == {id: "executor ocupado"}
+    assert produtor.chamadas == [] and evidencias.da_demanda(svc.db_path, id) == []
+    assert svc.get_demand(id).phase == Phase.DEV

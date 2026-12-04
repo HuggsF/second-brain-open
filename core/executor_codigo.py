@@ -23,6 +23,7 @@ from core import evidencias, portoes
 from core.demand_lifecycle import MissingArtefactError, Phase
 from core.nucleo import banco
 from core.portoes import Parecer
+from core.sync_lock import SyncBusy, sync_lock
 
 ATOR = "executor"
 FASE = "dev"
@@ -30,6 +31,7 @@ MAX_DEVOLUCOES = 3
 TIMEOUT_GIT = 120
 TIMEOUT_TESTES = 600  # 10 min
 MAX_SAIDA = 2000
+OCUPADO = "outro processo do executor está com esta demanda"
 # nome com cara de segredo (o mesmo critério do agente headless do second-brain): parte separada por "_"
 _PARTES_SEGREDO = frozenset({"PASS", "PASSWD", "PASSWORD", "PASSPHRASE", "AUTH", "AUTHORIZATION", "SECRET", "SECRETS",
                              "TOKEN", "CREDENTIAL", "CREDENTIALS", "APIKEY", "KEY", "KEYS", "JWT", "ACCESSKEY", "COOKIE",
@@ -142,9 +144,26 @@ def _por_no_lote(db_path: Path, id: str, branch: str, agora: datetime) -> None:
         c.close()
 
 
+def trava(db_path: Path, demanda_id: str) -> Path:
+    return Path(db_path).parent / "travas" / f"executor-{demanda_id}.lock"
+
+
 def executar(svc, db_path: Path, demanda_id: str, agora: datetime, *, repo: Path, base: str,
              comando_testes: list[str], produtor: Produtor) -> Parecer:
-    """Uma vez do executor numa demanda em DEV; devolve o parecer do portão (gravado em `evidencias`)."""
+    """Uma vez do executor numa demanda em DEV; devolve o parecer do portão (gravado em `evidencias`).
+
+    Sob a trava da demanda: outro processo com ela, sai sem fazer nada e devolve o motivo OCUPADO (não é devolução).
+    """
+    try:
+        with sync_lock(trava(db_path, demanda_id)):
+            return _executar(svc, db_path, demanda_id, agora, repo=repo, base=base, comando_testes=comando_testes,
+                             produtor=produtor)
+    except SyncBusy:
+        return Parecer(False, [OCUPADO])
+
+
+def _executar(svc, db_path: Path, demanda_id: str, agora: datetime, *, repo: Path, base: str,
+              comando_testes: list[str], produtor: Produtor) -> Parecer:
     d = svc.get_demand(demanda_id)
     art = dict(d.artefacts or {})
     triagem = art.get("triagem") if isinstance(art.get("triagem"), dict) else {}

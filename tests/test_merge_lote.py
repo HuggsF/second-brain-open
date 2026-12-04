@@ -245,3 +245,14 @@ def test_sem_precondicao_adia_sem_perder_a_aprovacao(db, repo):
     assert merge_lote.pendentes(db, AGORA + timedelta(minutes=11)) is True
     git(repo, "push", "-q", "origin", "main")  # o mantenedor resolve; a mesma aprovação vale
     assert _aplicar(db, repo) == {"DEM-001": "mergeado"}
+
+
+def test_outro_processo_com_a_trava_do_lote_sai_sem_fazer_nada(db, repo):
+    from core.sync_lock import sync_lock
+    _item(db, repo, "DEM-001")
+    _responder(db, merge_lote.pedir(db, AGORA)["DEM-001"])
+    avisos = []
+    with sync_lock(merge_lote.trava(db)):
+        r = merge_lote.aplicar_aprovadas(db, AGORA, repo=repo, principal="main", deploy=None, comando_testes=SUITE,
+                                         relatar=avisos.append)
+    assert r == {} and _estado(db, "DEM-001")[0] == "pronto" and any("outro processo" in a for a in avisos)
