@@ -10,10 +10,10 @@ export function BarraPendencias({ ativo }: { ativo: boolean }) {
   const itens = r?.pendencias ?? [];
   if (!ativo || !itens.length) return null;
   return (
-    <nav aria-label="Pendências" className="flex flex-wrap items-center gap-2 border-b border-linha bg-carimbo-claro px-8 py-1.5 text-xs">
+    <nav aria-label="Pendências" className="mx-8 mb-2 flex flex-wrap items-center gap-2 rounded-2xl border border-carimbo/20 bg-carimbo/[0.07] px-4 py-1.5 text-xs">
       <strong>{itens.length} pendência(s):</strong>
       {itens.slice(0, 5).map((p) => (
-        <Link key={`${p.tipo}-${p.id}`} to={p.link} className="rounded border border-carimbo bg-folha px-2 py-0.5 text-carimbo hover:underline">
+        <Link key={`${p.tipo}-${p.id}`} to={p.link} className="rounded-full border border-carimbo/30 bg-carimbo/10 px-2.5 py-0.5 text-blue-200 transition-colors hover:bg-carimbo/20">
           {TIPO[p.tipo] ?? p.tipo}: {p.titulo}
         </Link>
       ))}

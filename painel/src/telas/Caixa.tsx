@@ -68,7 +68,7 @@ export function Caixa() {
         }
         mesa={
           <>
-            {carimbo && <div className="absolute right-4 top-4 z-10 rounded-lg bg-carimbo px-4 py-2 font-titulo font-bold text-folha" role="status">{carimbo}</div>}
+            {carimbo && <div className="absolute right-4 top-4 z-10 rounded-lg bg-carimbo px-4 shadow-[0_0_24px_rgb(88_166_255/0.45)] py-2 font-titulo font-bold text-fundo" role="status">{carimbo}</div>}
             <Leitor caminho={aberta}>
               {atual && (
                 <div className="mb-4 space-y-3 border-b border-linha pb-4">

@@ -13,8 +13,8 @@ export function Leitor({ artefato, aoFechar }: { artefato: Artefato; aoFechar: (
   }, [aoFechar]);
   const url = api.urlArtefato(artefato.sha256);
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Leitor: ${artefato.nome}`} className="fixed inset-0 z-50 flex flex-col bg-tinta/90 p-4">
-      <div className="mb-3 flex items-center gap-3 text-folha">
+    <div role="dialog" aria-modal="true" aria-label={`Leitor: ${artefato.nome}`} className="fixed inset-0 z-50 flex flex-col bg-fundo/90 backdrop-blur-md p-4">
+      <div className="mb-3 flex items-center gap-3 text-tinta">
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">{artefato.nome}</span>
         <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm underline">Abrir em nova aba</a>
         <button type="button" autoFocus onClick={aoFechar} aria-label="Fechar leitor" className="btn flex items-center gap-1">

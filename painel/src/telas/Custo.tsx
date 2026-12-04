@@ -56,11 +56,11 @@ export function Custo() {
         <div className="h-64 rounded-xl border border-linha bg-folha p-2" role="img" aria-label="Gráfico do gasto diário em dólares">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={serie}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="dia" tickFormatter={(v: string) => v.slice(5)} tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} width={56} />
-              <Tooltip formatter={(v) => usd(Number(v))} />
-              <Bar dataKey="gasto" fill="#4b2fd1" />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgb(255 255 255 / 0.07)" vertical={false} />
+              <XAxis dataKey="dia" tickFormatter={(v: string) => v.slice(5)} tick={{ fontSize: 11, fill: "#a3a3a3" }} stroke="rgb(255 255 255 / 0.15)" />
+              <YAxis tick={{ fontSize: 11, fill: "#a3a3a3" }} stroke="rgb(255 255 255 / 0.15)" width={56} />
+              <Tooltip formatter={(v) => usd(Number(v))} cursor={{ fill: "rgb(255 255 255 / 0.04)" }} contentStyle={{ background: "#111", border: "1px solid rgb(255 255 255 / 0.11)", borderRadius: 10, color: "#fafafa" }} />
+              <Bar dataKey="gasto" fill="#58a6ff" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

@@ -2,37 +2,74 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/cliente.ts";
 import { filtrarFases, montarQuadro, rotuloDias, totalDeCartoes } from "../../quadro.ts";
 import { DetalheDemanda } from "./DetalheDemanda.tsx";
+import { useInclinacao } from "../useInclinacao.ts";
+import { Ban, CheckCheck, Eye, FileCode, FileText, Inbox, Lock, Search, Zap, type LucideIcon } from "lucide-react";
 
 const SELO: Record<string, string> = { green: "em dia", yellow: "parada há alguns dias", red: "parada há muito tempo" };
-const COR_SELO: Record<string, string> = { green: "bg-green-500", yellow: "bg-amber-400", red: "bg-alerta" };
+const PONTO_SELO: Record<string, string> = { green: "ponto-ok", yellow: "ponto-atencao", red: "ponto-critico" };
+const BORDA_SELO: Record<string, string> = { green: "border-l-emerald-500/70", yellow: "border-l-amber-500/80", red: "border-l-red-500/80" };
+
+// Cor de cada fase: feixe no topo da coluna e selo do ícone.
+const FASE: Record<string, { feixe: string; selo: string; Icone: LucideIcon }> = {
+  intake: { feixe: "from-rose-500/60 via-pink-500/30", selo: "border-rose-500/30 bg-rose-500/15 text-rose-300", Icone: Inbox },
+  spike: { feixe: "from-cyan-500/60 via-blue-500/30", selo: "border-cyan-500/30 bg-cyan-500/15 text-cyan-300", Icone: Search },
+  spec: { feixe: "from-violet-500/60 via-purple-500/30", selo: "border-violet-500/30 bg-violet-500/15 text-violet-300", Icone: FileCode },
+  dev: { feixe: "from-amber-500/60 via-orange-500/30", selo: "border-amber-500/30 bg-amber-500/15 text-amber-300", Icone: Zap },
+  review: { feixe: "from-emerald-500/60 via-teal-500/30", selo: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300", Icone: Eye },
+  done: { feixe: "from-emerald-500/60 via-teal-500/30", selo: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300", Icone: CheckCheck },
+  blocked: { feixe: "from-red-500/60 via-red-400/30", selo: "border-red-500/30 bg-red-500/15 text-red-300", Icone: Lock },
+  cancelled: { feixe: "from-zinc-500/50 via-zinc-400/20", selo: "border-zinc-500/20 bg-zinc-500/10 text-zinc-300", Icone: Ban },
+};
 
 function Cartao({ cartao, aberto, movido, aoAbrir, comProjeto }: { cartao: any; aberto: boolean; movido: boolean; aoAbrir: (id: string) => void; comProjeto: boolean }) {
+  const inclina = useInclinacao<HTMLButtonElement>(4);
   return (
     <li>
       <button
-        className={`block w-full rounded-lg border bg-folha p-3 text-left transition-colors ${aberto ? "border-carimbo" : "border-linha"} ${movido ? "bg-carimbo-claro" : ""}`}
+        {...inclina}
+        className={`vidro vidro-vivo inclina group relative block w-full overflow-hidden rounded-2xl border-l-2 p-3 text-left ${BORDA_SELO[cartao.selo] || "border-l-white/15"} ${aberto ? "!border-carimbo/50 ring-1 ring-carimbo/40" : ""} ${movido ? "!bg-carimbo-claro" : ""}`}
         onClick={() => aoAbrir(cartao.id)} aria-expanded={aberto}
       >
-        <span className="meta block font-mono">{cartao.id}</span>
-        <span className="block text-sm font-semibold">{cartao.titulo}</span>
-        {comProjeto && cartao.projeto && <span className="meta block">{cartao.projeto}</span>}
-        <span className="meta mt-1 flex items-center gap-2">
-          <span className={`size-2.5 rounded-full ${COR_SELO[cartao.selo] || "bg-grafite"}`} role="img" aria-label={SELO[cartao.selo]} title={SELO[cartao.selo]} />
-          {rotuloDias(cartao.dias)}
+        <span className="reflexo" aria-hidden="true" />
+        <span className="flex items-start gap-2.5">
+          <span className="relative mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg border border-white/15 bg-gradient-to-br from-amber-200/20 via-white/10 to-white/5 transition-transform group-hover:scale-105" aria-hidden="true">
+            <FileText className="size-3.5 text-amber-200/90" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-semibold leading-snug text-tinta">{cartao.titulo}</span>
+            {comProjeto && cartao.projeto && <span className="meta mt-0.5 block truncate">{cartao.projeto}</span>}
+          </span>
         </span>
-        {cartao.aguardando && <span className="meta block">aguardando: {cartao.aguardando}</span>}
+        <span className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="rounded border border-white/[0.09] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-grafite">{cartao.id}</span>
+          <span className="meta flex items-center gap-1.5">
+            <span className={`ponto ${PONTO_SELO[cartao.selo] || "bg-grafite"}`} role="img" aria-label={SELO[cartao.selo]} title={SELO[cartao.selo]} />
+            {rotuloDias(cartao.dias)}
+          </span>
+        </span>
+        {cartao.aguardando && <span className="meta mt-1.5 block">aguardando: {cartao.aguardando}</span>}
       </button>
     </li>
   );
 }
 
 function Coluna({ coluna, aberta, movida, aoAbrir, comProjeto }: { coluna: any; aberta: string; movida: string; aoAbrir: (id: string) => void; comProjeto: boolean }) {
+  const cor = FASE[coluna.fase] ?? FASE.intake;
   return (
-    <section className="min-w-48 rounded-xl bg-papel p-2" aria-label={`${coluna.nome}, ${coluna.cartoes.length}`}>
-      <h3 className="mb-2 flex justify-between px-1 text-sm font-bold">{coluna.nome} <span className="meta">{coluna.cartoes.length}</span></h3>
-      <ul className="space-y-2">
-        {coluna.cartoes.map((c: any) => <Cartao key={c.id} cartao={c} aberto={c.id === aberta} movido={c.id === movida} aoAbrir={aoAbrir} comProjeto={comProjeto} />)}
-      </ul>
+    <section className="vidro-coluna group relative flex min-w-[16rem] flex-1 flex-col rounded-2xl p-2" aria-label={`${coluna.nome}, ${coluna.cartoes.length}`}>
+      <span className={`feixe bg-gradient-to-r to-transparent ${cor.feixe}`} aria-hidden="true" />
+      <h3 className="mb-3 mt-1 flex items-center gap-2 px-1">
+        <span className={`selo-fase ${cor.selo}`} aria-hidden="true"><cor.Icone className="size-3.5" /></span>
+        <span className="text-xs font-bold uppercase tracking-wider text-tinta/80">{coluna.nome}</span>
+        <span className="contador">{coluna.cartoes.length}</span>
+      </h3>
+      {coluna.cartoes.length === 0
+        ? <p className="grid h-24 place-items-center rounded-2xl border border-dashed border-white/[0.08] bg-white/[0.015] px-4 text-center text-xs italic text-grafite">Nada aqui</p>
+        : (
+          <ul className="space-y-3">
+            {coluna.cartoes.map((c: any) => <Cartao key={c.id} cartao={c} aberto={c.id === aberta} movido={c.id === movida} aoAbrir={aoAbrir} comProjeto={comProjeto} />)}
+          </ul>
+        )}
     </section>
   );
 }
@@ -63,11 +100,11 @@ export function Quadro({ slug }: { slug?: string }) {
         <input className="campo max-w-xs" type="search" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Filtrar demandas" placeholder="Filtrar por código ou título" />
         <span className="meta">{totalDeCartoes(fases)} demandas</span>
       </div>
-      <div className="flex gap-3 overflow-x-auto pb-2">
+      <div className="flex gap-3 overflow-x-auto pb-2 pt-1">
         {colunas.map((c) => <Coluna key={c.fase} coluna={c} {...props} />)}
       </div>
       <details className="mt-3" open={naFaixa > 0 && faixa.some((c) => c.cartoes.some((x: any) => x.id === aberta))}>
-        <summary className="cursor-pointer text-sm font-semibold">Bloqueadas e canceladas ({naFaixa})</summary>
+        <summary className="rotulo-secao cursor-pointer py-2 hover:text-tinta">Bloqueadas e canceladas ({naFaixa})</summary>
         <div className="mt-2 flex gap-3 overflow-x-auto">
           {faixa.map((c) => <Coluna key={c.fase} coluna={c} {...props} />)}
         </div>

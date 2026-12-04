@@ -15,7 +15,7 @@ const Pagina = ({ children }: { children: ReactNode }) => (
   <main className="mx-auto min-h-screen max-w-2xl space-y-4 bg-papel px-6 py-10 font-texto text-tinta">{children}</main>
 );
 const Carimbo = ({ children }: { children: ReactNode }) => (
-  <p className="inline-block rounded-lg bg-carimbo px-4 py-1 font-titulo font-bold text-folha">{children}</p>
+  <p className="inline-block rounded-lg bg-carimbo px-4 shadow-[0_0_24px_rgb(88_166_255/0.45)] py-1 font-titulo font-bold text-fundo">{children}</p>
 );
 const Titulo = ({ children }: { children: ReactNode }) => <h1 className="font-titulo text-2xl font-extrabold">{children}</h1>;
 const AbrirPainel = () => <p><a className="text-carimbo underline" href="/">Abrir o painel</a></p>;
