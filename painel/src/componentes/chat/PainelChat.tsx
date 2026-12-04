@@ -19,10 +19,10 @@ function Fonte({ fonte, papel }: { fonte: FonteDoChat; papel: Papel }) {
 
 function Balao({ m, papel }: { m: MensagemDoChat; papel: Papel }) {
   if (m.de === "voce") {
-    return <li className="ml-8 self-end whitespace-pre-wrap rounded-xl bg-carimbo-claro px-3 py-2 text-sm">{m.texto}</li>;
+    return <li className="balao-voce ml-8 self-end whitespace-pre-wrap rounded-2xl rounded-br-md px-3 py-2 text-sm text-blue-50">{m.texto}</li>;
   }
   return (
-    <li className="mr-4 rounded-xl border border-linha bg-folha px-3 py-2 text-sm">
+    <li className="balao-assistente mr-4 rounded-2xl rounded-bl-md px-3 py-2 text-sm">
       <Markdown texto={m.texto} />
       {m.fontes && m.fontes.length > 0 && (
         <p className="meta mt-2">Fontes: {m.fontes.map((f, i) => <span key={f.file_path + i}>{i > 0 && ", "}<Fonte fonte={f} papel={papel} /></span>)}</p>
@@ -52,28 +52,28 @@ export function PainelChat({ papel, aoFechar }: { papel: Papel; aoFechar: () => 
   };
 
   return (
-    <aside aria-label="Chat copiloto" className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l border-linha bg-papel shadow-xl">
-      <header className="flex h-14 shrink-0 items-center justify-between px-4">
-        <h2 className="font-titulo text-lg font-bold">Copiloto</h2>
-        <button className="btn grid size-10 place-items-center !px-0" onClick={aoFechar} aria-label="Fechar o chat"><X size={18} aria-hidden="true" /></button>
+    <aside aria-label="Chat copiloto" className="vidro-painel fixed bottom-1.5 right-1.5 top-1.5 z-30 flex w-[calc(100%-0.75rem)] max-w-[25.5rem] flex-col overflow-hidden rounded-[14px]">
+      <header className="vidro-cabecalho flex h-12 shrink-0 items-center justify-between px-4">
+        <h2 className="rotulo-secao flex items-center gap-2"><span className="ponto ponto-vivo" aria-hidden="true" />Copiloto</h2>
+        <button className="grid size-9 place-items-center rounded-lg text-grafite transition-colors hover:bg-white/10 hover:text-tinta" onClick={aoFechar} aria-label="Fechar o chat"><X size={16} aria-hidden="true" /></button>
       </header>
-      <ul aria-live="polite" aria-label="Conversa" className="flex min-h-0 flex-1 list-none flex-col gap-3 overflow-y-auto px-4 pb-3">
+      <ul aria-live="polite" aria-label="Conversa" className="flex min-h-0 flex-1 list-none flex-col gap-3 overflow-y-auto px-4 py-3">
         {mensagens.length === 0 && <li className="text-sm text-grafite">Pergunte sobre as notas, os projetos e as demandas que você pode ver. O chat só responde: não executa ações.</li>}
         {mensagens.map((m) => <Balao key={m.id} m={m} papel={papel} />)}
-        {enviando && <li className="carregando">Pensando…</li>}
+        {enviando && <li className="carregando flex items-center gap-2"><span className="ponto ponto-vivo animate-pulse" aria-hidden="true" />Pensando…</li>}
         <li ref={fim} aria-hidden="true" />
       </ul>
-      <div className="shrink-0 space-y-2 border-t border-linha p-4">
+      <div className="shrink-0 space-y-2 border-t border-white/[0.07] bg-white/[0.02] p-4">
         {contexto && (
           <p className="meta flex items-center gap-2">
-            Contexto: {contexto}
+            Contexto: <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-300">{contexto}</span>
             <button className="text-carimbo underline" onClick={() => setSemContexto(true)}>Limpar contexto</button>
           </p>
         )}
         {erro && <p className="aviso" role="alert">{erro}</p>}
         <label className="sr-only" htmlFor="chat-pergunta">Sua pergunta</label>
         <textarea
-          id="chat-pergunta" className="campo resize-none" rows={3} value={texto} disabled={enviando || bloqueado}
+          id="chat-pergunta" className="campo resize-none rounded-xl" rows={3} value={texto} disabled={enviando || bloqueado}
           onChange={(e) => setTexto(e.target.value)} onKeyDown={teclar}
           placeholder={bloqueado ? "Envio indisponível até recarregar a página" : "Enter envia, Shift+Enter quebra a linha"}
         />

@@ -116,7 +116,7 @@ export function DetalheDemanda({ id, aoMudar, aoFechar, comLink }: Props) {
   const semMotivo = !motivo.trim();
   return (
     <article className="cartao relative mt-4" aria-labelledby="titulo-demanda" tabIndex={-1} ref={ref}>
-      {carimbo && <div className="absolute right-4 top-4 rounded-lg bg-carimbo px-4 py-2 font-titulo font-bold text-folha" role="status">{carimbo}</div>}
+      {carimbo && <div className="absolute right-4 top-4 rounded-lg bg-carimbo px-4 shadow-[0_0_24px_rgb(88_166_255/0.45)] py-2 font-titulo font-bold text-fundo" role="status">{carimbo}</div>}
       <div className="flex items-start justify-between">
         <p className="meta font-mono">{d.id} · {NOMES_FASE[d.fase as keyof typeof NOMES_FASE]} · {rotuloDias(d.dias)}</p>
         <span className="flex items-center gap-3">

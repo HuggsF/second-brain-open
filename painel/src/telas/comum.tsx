@@ -46,6 +46,10 @@ export const DuasColunas = ({ lista, mesa }: { lista: ReactNode; mesa: ReactNode
   </div>
 );
 
+// Título de tela com um filete verde por baixo.
 export const Titulo = ({ children }: { children: ReactNode }) => (
-  <h1 className="mb-6 font-titulo text-3xl font-extrabold tracking-tight">{children}</h1>
+  <div className="mb-6">
+    <h1 className="font-titulo text-3xl font-extrabold tracking-tight">{children}</h1>
+    <div className="mt-2 h-0.5 w-40 bg-gradient-to-r from-vivo/40 to-transparent" aria-hidden="true" />
+  </div>
 );

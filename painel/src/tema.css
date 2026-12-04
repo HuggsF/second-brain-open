@@ -1,33 +1,123 @@
 @import "tailwindcss";
 
-/* Tokens do HuggsOS (papel frio, tinta azul-marinho, carimbo violeta). Piso tipográfico: 11 px. */
+/* Tokens do HuggsOS: fundo escuro neutro, vidro fosco, destaque azul e pontos verdes.
+   Os nomes antigos (papel, folha, tinta…) continuam, agora com valores escuros. Piso tipográfico: 11 px. */
 @theme {
-  --color-papel: #e6e9ef;
-  --color-folha: #f8f9fb;
-  --color-tinta: #18203a;
-  --color-grafite: #586075;
-  --color-linha: #c6ccd8;
-  --color-carimbo: #4b2fd1;
-  --color-carimbo-claro: #ece8ff;
+  --color-fundo: #08080a;
+  --color-superficie: #111111;
+  --color-papel: rgb(255 255 255 / 0.035);
+  --color-folha: rgb(255 255 255 / 0.055);
+  --color-tinta: #fafafa;
+  --color-grafite: #a3a3a3;
+  --color-linha: rgb(255 255 255 / 0.11);
+  --color-carimbo: #58a6ff;
+  --color-carimbo-claro: rgb(88 166 255 / 0.14);
+  --color-vivo: #b8f37b;
   --color-marca: #ffe14d;
-  --color-alerta: #a3261c;
+  --color-alerta: #f87171;
   --font-titulo: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, sans-serif;
   --font-texto: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --spacing-trilho: 15rem;
   --spacing-trilho-fechado: 4.25rem;
 }
 
+:root { color-scheme: dark; }
+html, body { margin: 0; min-height: 100%; background: var(--color-fundo); color: var(--color-tinta); }
+
+* { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.14) transparent; }
+select option { background: var(--color-superficie); color: var(--color-tinta); }
+
 /* Peças compartilhadas das telas. Nada abaixo de 11 px. */
 @layer components {
-  .aviso { @apply rounded-lg border border-alerta bg-folha px-4 py-3 text-sm text-alerta; }
+  .aviso { @apply rounded-lg border border-alerta/40 bg-alerta/10 px-4 py-3 text-sm text-alerta; }
   .carregando { @apply text-sm text-grafite; }
   .meta { @apply text-xs text-grafite; }
-  .cartao { @apply rounded-xl border border-linha bg-folha p-4; }
-  .btn { @apply min-h-10 rounded-lg border border-linha bg-folha px-4 text-sm font-semibold text-tinta transition-colors hover:bg-papel disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-aprovar { @apply min-h-10 rounded-lg bg-carimbo px-4 text-sm font-semibold text-folha transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-recusar { @apply min-h-10 rounded-lg border border-alerta bg-folha px-4 text-sm font-semibold text-alerta transition-colors hover:bg-papel disabled:cursor-not-allowed disabled:opacity-50; }
-  .item { @apply block w-full rounded-lg border border-transparent px-3 py-2 text-left hover:bg-papel; }
-  .item-ativo { @apply border-carimbo bg-carimbo-claro; }
-  .campo { @apply block w-full rounded-lg border border-linha bg-folha px-3 py-2 text-sm text-tinta; }
-  .texto-nota { @apply max-w-3xl text-[15px] leading-relaxed [&_h1]:mt-4 [&_h1]:font-titulo [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mt-4 [&_h2]:font-titulo [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:font-bold [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_blockquote]:border-l-4 [&_blockquote]:border-linha [&_blockquote]:pl-3 [&_blockquote]:text-grafite [&_a]:text-carimbo [&_a]:underline [&_code]:rounded [&_code]:bg-papel [&_code]:px-1 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-papel [&_pre]:p-3 [&_table]:my-2 [&_td]:border [&_td]:border-linha [&_td]:px-2 [&_th]:border [&_th]:border-linha [&_th]:px-2; }
+  .cartao { @apply vidro rounded-2xl p-4; }
+  .btn { @apply min-h-10 rounded-[9px] border border-linha bg-folha px-4 text-sm font-semibold text-tinta transition-colors hover:border-white/25 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-aprovar { @apply min-h-10 rounded-[9px] border border-carimbo/35 bg-carimbo/25 px-4 text-sm font-semibold text-blue-100 shadow-[0_0_12px_rgb(88_166_255/0.15)] transition-all hover:border-carimbo/50 hover:bg-carimbo/40 hover:shadow-[0_0_20px_rgb(88_166_255/0.25)] disabled:cursor-not-allowed disabled:opacity-40; }
+  .btn-recusar { @apply min-h-10 rounded-[9px] border border-alerta/40 bg-alerta/10 px-4 text-sm font-semibold text-alerta transition-colors hover:bg-alerta/20 disabled:cursor-not-allowed disabled:opacity-50; }
+  .item { @apply block w-full rounded-[9px] border border-transparent px-3 py-2 text-left transition-colors hover:bg-white/[0.06]; }
+  .item-ativo { @apply border-carimbo/35 bg-carimbo-claro; }
+  .campo { @apply block w-full rounded-lg border border-linha bg-white/[0.03] px-3 py-2 text-sm text-tinta transition-[border-color,box-shadow] placeholder:text-grafite/70 focus:border-carimbo/40 focus:shadow-[0_0_0_2px_rgb(88_166_255/0.1)] focus:outline-none; }
+  .selo-fase { @apply inline-flex size-6 items-center justify-center rounded-md border; }
+  .contador { @apply inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.07] px-1.5 text-[11px] font-semibold text-tinta/80; }
+  .rotulo-secao { @apply text-[11px] font-bold uppercase tracking-[0.16em] text-grafite; }
+  .texto-nota { @apply max-w-3xl text-[15px] leading-relaxed [&_h1]:mt-4 [&_h1]:font-titulo [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mt-4 [&_h2]:font-titulo [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:font-bold [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_blockquote]:border-l-4 [&_blockquote]:border-linha [&_blockquote]:pl-3 [&_blockquote]:text-grafite [&_a]:text-carimbo [&_a]:underline [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-1 [&_code]:text-blue-200 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-linha [&_pre]:bg-white/[0.04] [&_pre]:p-3 [&_table]:my-2 [&_td]:border [&_td]:border-linha [&_td]:px-2 [&_th]:border [&_th]:border-linha [&_th]:px-2 [&_strong]:text-tinta; }
+}
+
+/* ── Vidro ─────────────────────────────────────────────── */
+@utility vidro {
+  background: rgb(255 255 255 / 0.045);
+  backdrop-filter: blur(20px) saturate(190%);
+  border: 1px solid rgb(255 255 255 / 0.11);
+  box-shadow: 0 12px 36px -10px rgb(0 0 0 / 0.75), inset 0 1px 0 0 rgb(255 255 255 / 0.18), inset 0 -1px 0 0 rgb(0 0 0 / 0.45);
+}
+/* brilho que segue o cursor: --luz-x e --luz-y vêm de useInclinacao */
+.vidro-vivo:hover {
+  background: radial-gradient(280px circle at var(--luz-x, 50%) var(--luz-y, 50%), rgb(56 189 248 / 0.16) 0%, transparent 75%), rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.25);
+  box-shadow: 0 20px 45px -12px rgb(0 0 0 / 0.9), inset 0 1px 0 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 0 rgb(0 0 0 / 0.5);
+}
+.vidro-coluna {
+  background: rgb(255 255 255 / 0.02);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgb(255 255 255 / 0.06);
+}
+.vidro-painel {
+  background: rgb(17 17 17 / 0.82);
+  backdrop-filter: blur(24px) saturate(1.6);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.35), inset 0 1px 0 0 rgb(255 255 255 / 0.1), inset 0 -1px 0 0 rgb(0 0 0 / 0.3);
+}
+.vidro-cabecalho { background: rgb(255 255 255 / 0.03); border-bottom: 1px solid rgb(255 255 255 / 0.08); }
+.balao-assistente {
+  background: rgb(255 255 255 / 0.04);
+  border: 1px solid rgb(255 255 255 / 0.09);
+  box-shadow: 0 4px 16px -4px rgb(0 0 0 / 0.4), inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+}
+.balao-voce {
+  background: rgb(31 111 235 / 0.14);
+  border: 1px solid rgb(88 166 255 / 0.22);
+  box-shadow: 0 4px 16px -4px rgb(31 111 235 / 0.15), inset 0 1px 0 0 rgb(88 166 255 / 0.1);
+}
+
+/* ── Inclinação 3D ─────────────────────────────────────── */
+.inclina { transition: transform 0.25s ease-out, box-shadow 0.25s ease-out, border-color 0.25s ease-out; transform-style: preserve-3d; }
+
+/* reflexo que atravessa o cartão no hover (o pai precisa de .group e overflow-hidden) */
+@keyframes reflexo { 0% { transform: translateX(-100%) skewX(-12deg); } 100% { transform: translateX(260%) skewX(-12deg); } }
+.reflexo {
+  pointer-events: none; position: absolute; inset: 0 auto 0 0; width: 50%;
+  background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.06) 50%, transparent 100%);
+  opacity: 0; transform: translateX(-100%) skewX(-12deg);
+}
+.group:hover .reflexo { opacity: 1; animation: reflexo 1.4s ease-in-out; }
+
+/* feixe colorido no topo de cada coluna do quadro */
+.feixe { pointer-events: none; position: absolute; top: 0; left: 24px; right: 24px; height: 1.5px; opacity: 0.65; transition: opacity 0.5s; }
+.group:hover .feixe { opacity: 1; }
+
+/* ── Fundo vivo: aurora e grade de pontos ──────────────── */
+@keyframes flutua { 0%, 100% { transform: translate(0, 0) scale(1); } 33% { transform: translate(15px, -20px) scale(1.05); } 66% { transform: translate(-10px, 12px) scale(0.95); } }
+.aurora { pointer-events: none; position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+.aurora > span { position: absolute; border-radius: 50%; filter: blur(130px); opacity: 0.08; animation: flutua 14s ease-in-out infinite; }
+.aurora > .rosa { width: 500px; height: 500px; top: -10%; left: -5%; background: #f43f5e; }
+.aurora > .ciano { width: 550px; height: 550px; top: -8%; right: -5%; background: #06b6d4; filter: blur(140px); animation-duration: 16s; animation-direction: reverse; }
+.aurora > .verde { width: 600px; height: 600px; bottom: -15%; left: 10%; background: #10b981; filter: blur(150px); opacity: 0.07; animation-duration: 18s; }
+.grade-pontos { pointer-events: none; position: fixed; inset: 0; z-index: 0; background-image: radial-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px); background-size: 28px 28px; }
+.fundo-shell { background: linear-gradient(180deg, #08080a 0%, #090c10 30%, #0a0d12 50%, #090b0f 70%, #08080a 100%); }
+
+/* ── Pontos de estado ──────────────────────────────────── */
+.ponto { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; }
+.ponto-ok { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+.ponto-atencao { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+.ponto-critico { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+.ponto-vivo { width: 6px; height: 6px; background: var(--color-vivo); box-shadow: 0 0 8px rgb(184 243 123 / 0.4); }
+
+@keyframes surge { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.surge { animation: surge 0.4s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .inclina { transform: none !important; transition: none !important; }
+  .aurora > span, .surge, .group:hover .reflexo { animation: none !important; }
 }

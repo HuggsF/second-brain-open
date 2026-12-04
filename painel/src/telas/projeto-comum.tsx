@@ -1,9 +1,9 @@
 import { NOMES_SITUACAO } from "../quadro.ts";
 
 const COR_SITUACAO: Record<string, string> = {
-  verde: "bg-green-100 text-green-900",
-  ambar: "bg-amber-100 text-amber-900",
-  vermelho: "bg-red-100 text-alerta",
+  verde: "bg-emerald-500/15 text-emerald-300",
+  ambar: "bg-amber-500/15 text-amber-300",
+  vermelho: "bg-red-500/15 text-alerta",
 };
 
 export function Situacao({ valor }: { valor: string }) {
