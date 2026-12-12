@@ -111,13 +111,24 @@ def ler_planilha(planilha: str, chave_arquivo: Path, cliente: httpx.Client | Non
                                     "assertion": assinatura})
         if r.status_code != 200:
             raise LeituraFalhou(f"Google recusou a conta de serviço ({r.status_code})")
-        acesso = r.json()["access_token"]
-        r = cliente.get(f"{_SHEETS}/{planilha}/values/{ABA}!A1:G",
-                        headers={"Authorization": f"Bearer {acesso}"})
-        if r.status_code != 200:
-            raise LeituraFalhou(f"Google recusou a leitura da aba {ABA} ({r.status_code})")
-        return r.json().get("values", [])
+        return ler_aba(planilha, r.json()["access_token"], cliente)
     except httpx.HTTPError as exc:
         raise LeituraFalhou(f"Google fora de alcance ({type(exc).__name__})") from None
     finally:
         cliente.close()
+
+
+def ler_aba(planilha: str, acesso: str, cliente: httpx.Client | None = None) -> list[list[str]]:
+    """Valores da aba (A:G) com um token de acesso já obtido (conta de serviço ou conector OAuth)."""
+    proprio = cliente is None
+    cliente = cliente or httpx.Client(timeout=30)
+    try:
+        r = cliente.get(f"{_SHEETS}/{planilha}/values/{ABA}!A1:G", headers={"Authorization": f"Bearer {acesso}"})
+    except httpx.HTTPError as exc:
+        raise LeituraFalhou(f"Google fora de alcance ({type(exc).__name__})") from None
+    finally:
+        if proprio:
+            cliente.close()
+    if r.status_code != 200:
+        raise LeituraFalhou(f"Google recusou a leitura da aba {ABA} ({r.status_code})")
+    return r.json().get("values", [])

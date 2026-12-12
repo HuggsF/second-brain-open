@@ -1110,6 +1110,25 @@ async def eu(request: Request) -> JSONResponse:
     return JSONResponse({"email": i.email, "papel": i.papel})
 
 
+@so_mantenedor
+async def google_retorno(request: Request) -> Response:
+    """Volta do Google depois do link do `cli.py sinais-conectar`; guarda a autorização e não mostra segredo."""
+    from core import google_conector
+    q = request.query_params
+    if q.get("error"):
+        texto, status = f"O Google não autorizou ({q['error'][:40]}). Peça outro link.", 400
+    else:
+        try:
+            await run_in_threadpool(google_conector.concluir, Path(settings.demands_db).parent,
+                                    q.get("code", ""), q.get("state", ""))
+            texto, status = "Google conectado. A confirmação chega no Telegram em até 2 minutos. Pode fechar.", 200
+        except google_conector.ConectorFalhou as exc:
+            texto, status = f"Não conectou: {exc}.", 400
+    from html import escape  # o erro vem da query string
+    return Response(f"<!doctype html><meta charset=utf-8><title>HuggsOS</title><p>{escape(texto)}</p>", status_code=status,
+                    media_type="text/html")
+
+
 _producao: Dict[str, Any] = {}
 
 
@@ -1177,6 +1196,7 @@ def criar_app(web_dir: Path = WEB_DIR, identificador=None) -> Starlette:
 
     rotas = [
         Route("/api/eu", eu),
+        Route("/api/google/retorno", google_retorno),
         Route("/api/estado", estado),
         Route("/api/propostas", propostas),
         Route("/api/propostas/aprovar", aprovar, methods=["POST"]),

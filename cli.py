@@ -1381,7 +1381,7 @@ def vigia_cmd(so_estado):
 @click.option("--desde", type=int, help="Avisa as linhas depois desta, ignorando o estado")
 def sinais_cmd(teste, de_arquivo, estado, desde):
     """Linha nova na aba sinais da planilha pessoal vira um aviso no Telegram (timer de 2 min)."""
-    from core import avisos, sinais
+    from core import avisos, google_conector, sinais
     runtime = Path(settings.demands_db).parent
     estado = Path(estado or runtime / "sinais-telegram.estado")
     try:
@@ -1392,11 +1392,20 @@ def sinais_cmd(teste, de_arquivo, estado, desde):
             if not planilha:
                 click.echo("sinais: HUGGSOS_SINAIS_PLANILHA ausente; nada lido")
                 return
-            chave = Path(os.environ.get("HUGGSOS_SINAIS_CHAVE") or runtime / "google-sinais.json")
-            valores = sinais.ler_planilha(planilha, chave)
+            if (runtime / google_conector.AUTORIZACAO).exists():
+                valores = sinais.ler_aba(planilha, google_conector.acesso(runtime))
+            else:
+                chave = Path(os.environ.get("HUGGSOS_SINAIS_CHAVE") or runtime / "google-sinais.json")
+                valores = sinais.ler_planilha(planilha, chave)
         enviar = (lambda t: click.echo(f"[teste] {t}")) if teste else avisos.enviar
-        saidas = sinais.avisar(sinais.linhas(valores), estado, enviar, desde)
-    except sinais.LeituraFalhou as exc:
+        todas = sinais.linhas(valores)
+        saidas = sinais.avisar(todas, estado, enviar, desde)
+        conectou = runtime / google_conector.CONECTOU
+        if not de_arquivo and conectou.exists():  # retorno do sistema: a primeira leitura depois de conectar
+            enviar(f"HuggsOS: Google conectado. Li a aba sinais da planilha pessoal: {len(todas)} linha(s) com "
+                   f"dado, última avisada {sinais.ler_estado(estado)}. Daqui em diante cada linha nova chega aqui.")
+            conectou.unlink()
+    except (sinais.LeituraFalhou, google_conector.ConectorFalhou) as exc:
         click.echo(f"sinais: {exc}", err=True)
         raise SystemExit(1)
     except avisos.AvisoFalhou as exc:
@@ -1406,6 +1415,22 @@ def sinais_cmd(teste, de_arquivo, estado, desde):
         click.echo(f"sinais: aviso incerto ({exc}); a linha foi marcada para não duplicar", err=True)
         raise SystemExit(1)
     click.echo(f"sinais: {len(saidas)} aviso(s); última linha avisada: {sinais.ler_estado(estado)}")
+
+
+@cli.command("sinais-conectar")
+def sinais_conectar_cmd():
+    """Manda pelo Telegram o link para conectar o Google (só leitura de planilhas); vale 15 min, uso único."""
+    from core import avisos, google_conector
+    runtime = Path(settings.demands_db).parent
+    try:
+        url = google_conector.link(runtime, os.environ.get("HUGGSOS_LINK_BASE", ""))
+        avisos.enviar("HuggsOS: toque no botão para conectar o Google, só leitura de planilhas. O link vale 15 min "
+                      "e serve uma vez. A confirmação chega aqui em até 2 min depois de autorizar.",
+                      botao=("Conectar Google", url))
+    except (google_conector.ConectorFalhou, avisos.AvisoFalhou, avisos.AvisoIncerto) as exc:
+        click.echo(f"sinais-conectar: {exc}", err=True)
+        raise SystemExit(1)
+    click.echo("sinais-conectar: link enviado pelo Telegram")
 
 
 @cli.group("descoberta")
