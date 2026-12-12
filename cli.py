@@ -1373,6 +1373,41 @@ def vigia_cmd(so_estado):
         raise SystemExit(1)
 
 
+@cli.command("sinais")
+@click.option("--teste", is_flag=True, help="Mostra as mensagens que sairiam, sem enviar")
+@click.option("--de-arquivo", type=click.Path(exists=True, dir_okay=False),
+              help="Lê os valores da aba de um JSON {\"values\": [...]} em vez do Google")
+@click.option("--estado", type=click.Path(dir_okay=False), help="Arquivo da última linha avisada")
+@click.option("--desde", type=int, help="Avisa as linhas depois desta, ignorando o estado")
+def sinais_cmd(teste, de_arquivo, estado, desde):
+    """Linha nova na aba sinais da planilha pessoal vira um aviso no Telegram (timer de 2 min)."""
+    from core import avisos, sinais
+    runtime = Path(settings.demands_db).parent
+    estado = Path(estado or runtime / "sinais-telegram.estado")
+    try:
+        if de_arquivo:
+            valores = json.loads(Path(de_arquivo).read_text(encoding="utf-8")).get("values", [])
+        else:
+            planilha = os.environ.get("HUGGSOS_SINAIS_PLANILHA", "").strip()
+            if not planilha:
+                click.echo("sinais: HUGGSOS_SINAIS_PLANILHA ausente; nada lido")
+                return
+            chave = Path(os.environ.get("HUGGSOS_SINAIS_CHAVE") or runtime / "google-sinais.json")
+            valores = sinais.ler_planilha(planilha, chave)
+        enviar = (lambda t: click.echo(f"[teste] {t}")) if teste else avisos.enviar
+        saidas = sinais.avisar(sinais.linhas(valores), estado, enviar, desde)
+    except sinais.LeituraFalhou as exc:
+        click.echo(f"sinais: {exc}", err=True)
+        raise SystemExit(1)
+    except avisos.AvisoFalhou as exc:
+        click.echo(f"sinais: o aviso não saiu ({exc}); a próxima volta tenta de novo", err=True)
+        raise SystemExit(1)
+    except avisos.AvisoIncerto as exc:
+        click.echo(f"sinais: aviso incerto ({exc}); a linha foi marcada para não duplicar", err=True)
+        raise SystemExit(1)
+    click.echo(f"sinais: {len(saidas)} aviso(s); última linha avisada: {sinais.ler_estado(estado)}")
+
+
 @cli.group("descoberta")
 def descoberta_grupo():
     """Descoberta (camada 2): sinais medidos viram demandas em intake, sem triagem; nada anda sozinho."""

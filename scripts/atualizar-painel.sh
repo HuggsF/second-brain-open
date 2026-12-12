@@ -205,11 +205,14 @@ if [ "$PONTE" = 1 ]; then COLETOR="coletor rodar --sem-telegram"; fi
 # Orquestrador a cada 10 min: política e envio da fase ao dono pelo relay. O socket do relay é do grupo $DONO, que já é o
 # grupo destas unidades (como na ponte). Os donos ligados vêm de HUGGSOS_DONOS no $DESPACHANTE_ENV (vazio: não envia).
 # Digest às 8h: só enfileira, com chave por dia; o despachante entrega.
+# Sinais a cada 2 min: linha nova na planilha pessoal vira um aviso direto (core/sinais.py). Sem
+# HUGGSOS_SINAIS_PLANILHA no $DESPACHANTE_ENV não lê nada; a chave da conta de serviço fica em $RUNTIME/google-sinais.json.
 if [ -f "$DESPACHANTE_ENV" ]; then
   for nome in briefing:"briefing enviar":"*-*-* 07:30:00 America/Sao_Paulo" \
               relatorio:"briefing semanal":"Sun *-*-* 20:00:00 America/Sao_Paulo" \
               "coletor:$COLETOR:*-*-* *:15:00" \
               vigia:"vigia":"*-*-* *:0/5:00" \
+              sinais:"sinais":"*-*-* *:0/2:00" \
               descoberta:"descoberta rodar":"*-*-* *:20:00"               orquestrador:"orquestrador volta":"*-*-* *:0/10:00"               digest:"digest enviar":"*-*-* 08:00:00 America/Sao_Paulo"; do
     unidade=${nome%%:*}; resto=${nome#*:}; comando=${resto%%:*}; quando=${resto#*:}
     cat > /etc/systemd/system/huggsos-$unidade.service <<EOF
@@ -376,7 +379,7 @@ if [ "$PONTE" = 1 ]; then
   systemctl restart huggsos-ponte
 fi
 if [ -f "$DESPACHANTE_ENV" ]; then
-  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer huggsos-vigia.timer huggsos-descoberta.timer     huggsos-orquestrador.timer huggsos-digest.timer
+  systemctl enable --quiet --now huggsos-briefing.timer huggsos-relatorio.timer huggsos-coletor.timer huggsos-vigia.timer huggsos-sinais.timer huggsos-descoberta.timer     huggsos-orquestrador.timer huggsos-digest.timer
 fi
 systemctl enable --quiet huggsos-painel
 systemctl restart cerebro-mcp huggsos-painel
